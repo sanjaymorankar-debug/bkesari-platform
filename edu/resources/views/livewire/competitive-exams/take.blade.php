@@ -176,7 +176,7 @@ new #[Layout('layouts.app')] class extends Component
         </div>
     @else
         <div class="py-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" x-data="{ confirming: false }">
-            <div class="sticky top-0 z-10 bg-gray-100 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="sticky top-[64px] z-10 bg-gray-100 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 class="font-semibold text-gray-900">{{ $exam->title }}</h2>
                     <p class="text-sm text-gray-600">{{ $answered }} of {{ $total }} answered</p>

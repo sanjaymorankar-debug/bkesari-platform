@@ -201,6 +201,20 @@ class CompetitiveExamTest extends TestCase
         }
     }
 
+    public function test_the_clock_and_submit_stay_visible_below_the_shell_bar(): void
+    {
+        // The hub's bar is itself sticky at the top, 64px high and above
+        // everything, so a strip stuck at 0 slides underneath it. In px, as
+        // the bar is: Kesari's root font size is not 16px.
+        $page = Volt::actingAs($this->studentIn($this->makeSchool()))
+            ->test('competitive-exams.take', ['exam' => $this->paper()])->call('begin');
+
+        $this->assertMatchesRegularExpression('/<div class="sticky top-\[64px\] [^"]*">.*?role="timer".*?Submit paper/s', $page->html());
+
+        $css = json_decode(file_get_contents(public_path('build/manifest.json')), true)['resources/css/app.css']['file'];
+        $this->assertStringContainsString('.top-\[64px\]{top:64px}', file_get_contents(public_path('build/'.$css)));
+    }
+
     public function test_subjects_with_similar_or_non_latin_names_keep_separate_palettes(): void
     {
         $options = [[true, 4], [false, 0], [false, 0], [false, 0]];

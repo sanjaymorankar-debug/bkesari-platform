@@ -26,7 +26,7 @@ edu-tester agent".
 | Education's own sign-in, the hub's signed identity, the shell's endpoints, languages | `edu/config/session.php`, `edu/routes/auth.php`, `edu/app/Livewire/Forms/LoginForm.php`, `edu/app/Services/{EmailSignIn,MobileSignIn}.php`, `edu/app/Support/{SignInCodes,BuiltinAdmins,HubIdentity}.php`, `edu/app/Rules/NotReservedEmail.php`, `edu/app/Mail/SignInCodeMail.php`, `edu/config/mail.php`, `edu/app/Http/Controllers/{ShellController,Auth/SignOutController}.php`, `edu/app/Http/Middleware/{SetLocale,HubIdentitySignIn}.php`, `edu/lang/*.json` | Laravel |
 | Serving under `/edu/`, and whose forwarded address counts | `edu/app/Providers/AppServiceProvider.php`, `edu/app/Routing/BasePathRedirector.php`, `edu/bootstrap/app.php`, `edu/app/Http/Middleware/TrustHubProxy.php`, `edu/config/services.php` (`hub`) | Laravel |
 | Database settings for Neon | `edu/config/database.php`, `edu/app/Database/PostgresConnector.php`, `edu/app/Providers/DatabaseServiceProvider.php` | Laravel, pdo_pgsql |
-| Schema and demo data | `edu/database/migrations/` (69), `edu/database/seeders/` | Laravel migrations, PostgreSQL 16 |
+| Schema and demo data | `edu/database/migrations/` (70), `edu/database/seeders/` | Laravel migrations, PostgreSQL 16 |
 | Hand-run SQL | `database/edu/01`–`04_*.sql`, `edu/database/sql/*.sql` | PostgreSQL |
 | PHPUnit suite | `edu/tests/Unit`, `edu/tests/Feature` (`edu/phpunit.xml`) | PHPUnit 12 |
 | Smoke and check scripts | `edu/tests/smoke/` | bash, Python 3, Node + Playwright |
@@ -288,7 +288,7 @@ or script error from the hub's origin.
 |---|---|---|
 | no tracked secrets | `git ls-files edu database/edu \| grep -E '(^\|/)\.env($\|\.)\|\.pem$\|\.key$\|id_rsa'` and `git grep -nIE 'AKIA[0-9A-Z]{16}\|-----BEGIN [A-Z ]*PRIVATE KEY\|ghp_[A-Za-z0-9]{30}\|npg_[A-Za-z0-9]{8,}' -- edu database/edu` | only `edu/.env.example`, with no value after `DB_PASSWORD=`, `DB_URL=`, `DB_URL_UNPOOLED=`, `APP_KEY=`; the grep prints nothing |
 | the suite refuses a hosted database | `DB_URL_UNPOOLED='postgresql://x:y@ep-example.ap-southeast-1.aws.neon.invalid/bk_edu' php artisan test --filter=ExampleTest` and `DB_CONNECTION=pgsql DB_HOST=ep-example.ap-southeast-1.aws.neon.invalid php artisan test --filter=ExampleTest` | both stop with `Refusing to run tests: the [pgsql_unpooled]` / `[pgsql] connection's host [...] is not a local database server`, before any connection (`tests/TestCase.php`) |
-| every protected page refuses a guest | with S5's servers up: `python3 tests/smoke/guest_routes.py /tmp/edu-routes.json http://127.0.0.1:3105/edu` | `0 not sent to .../edu/login` (56 routes at the 2026-10-24 baseline, 61 since competitive exams) |
+| every protected page refuses a guest | with S5's servers up: `python3 tests/smoke/guest_routes.py /tmp/edu-routes.json http://127.0.0.1:3105/edu` | `0 not sent to .../edu/login` (56 routes at the 2026-10-24 baseline, 62 since competitive exams) |
 | nothing private served | `http.sh`'s last block (S5) | all PASS |
 | PHP dependencies | `composer audit` | report-only: list each advisory in the report with whether this app reaches it (`No security vulnerability advisories found.` at baseline, Laravel 13.38.0) |
 | JS build dependencies | `npm audit` and `npm audit --omit=dev` | report-only; `--omit=dev` must find 0 (nothing from npm is shipped but the built files) |
@@ -569,7 +569,7 @@ Playwright 1.63). These are now the floor:
 | 15 | S7.1 | 583 passed through the pooler, 34 s; 7.2/7.3/7.5/7.8 as specified |
 
 **Competitive exams (2026-12-27)**, merged with `dev` on 2026-12-28, added 1 migration, 5 tables,
-5 routes and 70 tests, so the floors are now 653 tests, 79 tables, 70 migrations, 86 routes and
+5 routes and 71 tests, so the floors are now 654 tests, 79 tables, 70 migrations, 86 routes and
 62 guest routes. The tables above are left as measured.
 
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
