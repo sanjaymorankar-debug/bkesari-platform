@@ -558,4 +558,19 @@ class CompetitiveExamTest extends TestCase
         $this->assertSame([$kept->id], ExamAnswer::pluck('exam_attempt_id')->unique()->values()->all());
         $this->assertSame(2, $exam->questions()->count());
     }
+
+    public function test_the_dashboards_link_to_the_exams_in_the_page_language(): void
+    {
+        $school = $this->makeSchool();
+        $link = 'href="'.route('competitive-exams.index').'"';
+
+        foreach ([
+            'student' => $this->makeVerifiedStudent($school),
+            'parent' => $this->makeVerifiedParent($school),
+            'teacher' => $this->makeVerifiedTeacher($school),
+        ] as $role => $user) {
+            $this->actingAs($user)->withUnencryptedCookie('k_lang', 'mr')->get(route("dashboard.{$role}"))
+                ->assertOk()->assertSee($link, false)->assertSee('स्पर्धा परीक्षा');
+        }
+    }
 }

@@ -1,174 +1,292 @@
 /**
- * The access layer end to end on a real PostgreSQL: sign-in gate, request
- * access, approve, signed token reaching the app, ATIP owner-only.
- * Needs TEST_DATABASE_URL (a database it may WIPE); skipped without it.
+ * The hub on a real PostgreSQL: home tiles, the bkesari ID sign-in page
+ * (D-039), the contact form and its spam protection, the hub's
+ * own admin login and editor, the ATIP viewer (owner only), languages, error
+ * pages and security headers.
+ *
+ * Needs TEST_DATABASE_URL (a database it may WIPE); works in a schema of its
+ * own there (tests/support/pg.js). Skipped without it.
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
-
-const URL_ = process.env.TEST_DATABASE_URL;
-const skip = URL_ ? false : 'TEST_DATABASE_URL is not set';
 
 const createDb = require('../portal/db.js');
 const { createApp } = require('../portal/server.js');
-const { verifyToken } = require('../portal/hub.js');
-const { Client } = require('pg');
+const { skip, freshSchema } = require('./support/pg.js');
+const { Browser } = require('./support/browser.js');
 
-const OWNER = { id: 'u-owner', email: 'agtcipl@gmail.com', emailVerified: true };
-const ASHA = { id: 'u-asha', email: 'asha@example.com', emailVerified: true };
-const RAVI = { id: 'u-ravi', email: 'ravi@example.com', emailVerified: true };
+const quiet = { log() {}, warn() {}, error() {} };
+const OWNER = { email: 'agtcipl@gmail.com', password: 'Owner-pass-123' };
 
-describe('hub access layer on PostgreSQL', { skip }, () => {
-  let db, server, upstream, base, jwks, current = null, lastSeen = null;
-  const as = (u) => { current = u; };
-  const hit = (method, path, body, headers = {}) => fetch(base + path, {
-    method, redirect: 'manual',
-    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+describe('the hub on PostgreSQL', { skip }, () => {
+  let db, server, base;
+  const saved = {};
 
   before(async () => {
-    const c = new Client({ connectionString: URL_ }); await c.connect();
-    await c.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;'); await c.end();
-    db = await createDb({ env: { ...process.env, DATABASE_URL: URL_ }, quiet: true });
-    upstream = http.createServer((req, res) => {
-      lastSeen = req.headers['x-bkesari-token'] || null;
-      res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ url: req.url }));
+    const { url } = await freshSchema('hub');
+    db = await createDb({ env: { DATABASE_URL: url }, quiet: true });
+    for (const k of ['APP_ENV', 'HUB_ADMIN_EMAIL', 'HUB_ADMIN_PASSWORD', 'HUB_OWNER_EMAILS', 'EDU_ORIGIN', 'LADWANI_ORIGIN', 'ATIP_USER', 'ATIP_PASSWORD', 'ATIP_PUBLISH_TOKEN', 'HUB_AUTH_SECRET']) saved[k] = process.env[k];
+    Object.assign(process.env, {
+      APP_ENV: '', EDU_ORIGIN: '', LADWANI_ORIGIN: '', HUB_ADMIN_EMAIL: OWNER.email, HUB_ADMIN_PASSWORD: OWNER.password, HUB_OWNER_EMAILS: OWNER.email,
+      ATIP_PUBLISH_TOKEN: 'publish-token', HUB_AUTH_SECRET: 'test-only-hub-secret-0123456789abcdef',
     });
-    await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
-    const o = `http://127.0.0.1:${upstream.address().port}`;
-    process.env.LADWANI_ORIGIN = o; process.env.EDU_ORIGIN = o;
-    process.env.HUB_OWNER_EMAILS = 'agtcipl@gmail.com'; process.env.APP_ENV = 'dev';
-    const { app } = createApp(db, { getUser: async () => current });
-    server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+    delete process.env.ATIP_USER; delete process.env.ATIP_PASSWORD;
+    const made = createApp(db, { log: quiet, notify: () => ({}) });
+    assert.ok(await made.hub.bootstrapAdmin(), 'the first admin is created from the environment');
+    assert.equal(await made.hub.bootstrapAdmin(), null, 'and only once');
+    server = await new Promise((r) => { const s = made.app.listen(0, '127.0.0.1', () => r(s)); });
     base = `http://127.0.0.1:${server.address().port}`;
-    jwks = await (await hit('GET', '/.well-known/jwks.json')).json();
   });
   after(async () => {
-    await new Promise((r) => server && server.close(r));
-    await new Promise((r) => upstream && upstream.close(r));
-    await db.end();
+    if (server) await new Promise((r) => server.close(r));
+    if (db) await db.end();
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   });
 
-  test('the hub schema is created and seeded with the six projects', async () => {
-    const rows = await db.all('SELECT key FROM hub_projects ORDER BY sort_order');
-    assert.deepEqual(rows.map((r) => r.key), ['ladwani', 'atip', 'edu', 'tasklist', 'driving', 'environment']);
+  const html = (b, path, headers = {}) => b.fetch('GET', path, { headers: { accept: 'text/html', ...headers } });
+  async function adminSignIn() {
+    const b = new Browser(base);
+    const s = await b.fetch('GET', '/admin/api/auth/session');
+    const r = await b.fetch('POST', '/admin/api/auth/sign-in', { json: { identifier: OWNER.email, password: OWNER.password }, csrf: s.json.csrf });
+    assert.equal(r.status, 200, r.text);
+    b.csrf = r.json.csrf;
+    return b;
+  }
+
+  test('the home page is rendered on the server: six tiles with status chips and each project\'s access state (D-039)', async () => {
+    const r = await html(new Browser(base), '/');
+    assert.equal(r.status, 200);
+    const tiles = [...r.text.matchAll(/<h3 class="k-pcard__name">([^<]+)/g)].map((m) => m[1].trim());
+    assert.deepEqual(tiles, ['LadWani', 'Education', 'TaskList', 'ATIP', 'Driving Simulator', 'Global Warming']);
+    for (const chip of ['Live', 'Beta', 'Coming soon', 'Private']) assert.match(r.text, new RegExp(`class="k-chip[^"]*">${chip}<`));
+    assert.match(r.text, /href="\/ATIP\/"[^>]*target="_blank" rel="noopener"/, 'ATIP only links out');
+    assert.match(r.text, /href="\/tasklist\/"/);
+    // A visitor: the projects that need approval ask them to sign in first (D-039).
+    assert.match(r.text, /One bkesari ID/);
+    for (const p of ['%2Fladwani%2F', '%2Fedu%2F', '%2Ftasklist%2F']) assert.ok(r.text.includes(`href="/auth/sign-in?next=${p}"`), p);
+    assert.match(r.text, /data-access-state="signin"/);
+    assert.match(r.text, /<html lang="en"/);
+    assert.match(r.text, /\/kesari-ui\/1\.1\.0\/kesari\.css/);
+    assert.match(r.text, /<header class="ks-bar/, 'the shell header is in the page, not added by script');
+    assert.match(r.text, /href="\/privacy">Privacy</, 'the footer carries the privacy notice');
   });
 
-  test('a visitor sees open projects only and is sent to sign in for a protected one', async () => {
-    as(null);
-    const me = await (await hit('GET', '/hub/api/me')).json();
+  test('the hub speaks the visitor\'s language: Marathi and Hindi from the k_lang cookie', async () => {
+    const mr = await html(new Browser(base), '/', { cookie: 'k_lang=mr' });
+    assert.match(mr.text, /<html lang="mr"/);
+    assert.match(mr.text, /आपल्या समाजाच्या प्रकल्पांसाठी एकच ठिकाण/);
+    assert.match(mr.text, /गावागावातून आपला वंशवृक्ष/, 'tile text in Marathi from the database');
+    const hi = await html(new Browser(base), '/privacy', { cookie: 'k_lang=hi' });
+    assert.match(hi.text, /<html lang="hi"/);
+    assert.match(hi.text, /निजता सूचना/);
+    assert.match(hi.text, /DPDP/);
+    const accept = await html(new Browser(base), '/', { 'accept-language': 'hi-IN,hi;q=0.9,en;q=0.5' });
+    assert.match(accept.text, /<html lang="en"/, 'English until the visitor picks a language, whatever the browser says (D-030)');
+  });
+
+  test('the bkesari ID\'s sign-in page replaces "choose a project"; the access pages need a sign-in (D-039)', async () => {
+    const b = new Browser(base);
+    const page = await html(b, '/auth/sign-in?next=%2Ftasklist%2F');
+    assert.equal(page.status, 200);
+    assert.match(page.text, /Sign in to bkesari/);
+    assert.match(page.text, /data-next="\/tasklist\/"/);
+    assert.match(page.text, /src="\/shared\/signin\.js"/);
+    assert.doesNotMatch(page.text, /Continue with Google/, 'no Google button while GOOGLE_CLIENT_ID is unset');
+    assert.equal((await html(b, '/auth/sign-in?next=https%3A%2F%2Fevil.example')).text.match(/data-next="([^"]*)"/)[1], '/', 'only a path on this site');
+    for (const p of ['/access/request?project=ladwani', '/account', '/admin/access']) assert.match((await html(b, p)).location, /^\/auth\/sign-in\?next=/, p);
+    assert.equal((await html(b, '/access')).location, '/account');
+    assert.equal((await html(b, '/auth')).location, '/auth/sign-in');
+    assert.equal((await b.fetch('GET', '/auth/google/start')).status, 404, 'Google is off without its client');
+    const me = (await b.fetch('GET', '/hub/api/me')).json;
     assert.equal(me.user, null);
-    assert.ok(!me.projects.some((p) => p.key === 'atip'));
-    const r = await hit('GET', '/ladwani/members');
-    assert.equal(r.status, 302);
-    assert.equal(r.headers.get('location'), '/auth/sign-in?next=%2Fladwani%2Fmembers');
-    assert.equal((await hit('GET', '/ladwani/api/x', null, { accept: 'application/json' })).status, 401);
+    assert.deepEqual(me.projects.map((p) => `${p.key}:${p.state}`), ['ladwani:signin', 'edu:signin', 'tasklist:signin', 'driving:open', 'environment:open']);
+    assert.equal((await b.fetch('GET', '/.well-known/jwks.json')).status, 410);
+    assert.equal((await html(b, '/education/sign-in')).location, '/edu/sign-in');
+    assert.equal((await html(b, '/education')).location, '/edu');
   });
 
-  test('ATIP is a plain 404 for visitors and signed-in non-owners, and open to the owner', async () => {
-    for (const u of [null, ASHA]) {
-      as(u);
-      for (const p of ['/ATIP', '/atip', '/ATIP/', '/atip/', '/ATIP/api/archive']) assert.equal((await hit('GET', p)).status, 404, `${p} as ${u && u.email}`);
-    }
-    as(OWNER);
-    const r = await hit('GET', '/ATIP/');
+  test('the bkesari ID sign-in on Kesari 1.1.0: every hook signin.js needs, one primary action, the projects explained beside it', async () => {
+    const r = await html(new Browser(base), '/auth/sign-in?next=%2Fladwani%2F');
     assert.equal(r.status, 200);
-    assert.match(await r.text(), />ATIP</);
+    for (const id of ['si-send', 'si-email', 'si-pass-field', 'si-pass', 'si-send-btn', 'si-verify', 'si-sent', 'si-code', 'si-err', 'si-dev']) assert.ok(r.text.includes(`id="${id}"`), id);
+    assert.match(r.text, /<div class="k-card hub-form hub-auth__card" data-signin data-next="/);
+    assert.match(r.text, /<nav class="k-breadcrumbs"/);
+    assert.match(r.text, /<aside class="k-card hub-auth__aside"/);
+    for (const key of ['ladwani', 'education', 'tasklist', 'driving', 'environment']) assert.match(r.text, new RegExp(`<li data-project="${key}"><span class="k-picon k-picon--sm">`), key);
+    // Without Google set up, sending the code is the one primary action.
+    assert.match(r.text, /<button class="k-btn k-btn--brand k-btn--block" type="submit" id="si-send-btn">/);
+    assert.doesNotMatch(r.text, /hub-google/);
+    // ...and no sentence offers Google either, here or on the home page.
+    assert.doesNotMatch(r.text, /Google/, 'sign-in names Google only when its button is on');
+    assert.match(r.text, /Sign in once, with a code sent to your email\./);
+    assert.doesNotMatch((await html(new Browser(base), '/')).text, /Google/, 'home names Google only when it is on');
   });
 
-  test('the menu hides ATIP from a non-owner', async () => {
-    as(ASHA);
-    const html = await (await hit('GET', '/access/request?project=edu')).text();
-    assert.ok(!html.includes('>ATIP<'));
-    assert.equal((html.match(/class="bk-tabs"[\s\S]*?<\/ul>/)[0].match(/<li>/g) || []).length, 5);
+  test('read in another language without scripts: /lang/xx sets k_lang and goes back to a path on this site only', async () => {
+    const b = new Browser(base);
+    const r = await html(b, '/lang/mr?next=/about');
+    assert.equal(r.status, 303);
+    assert.equal(r.location, '/about');
+    assert.match(r.headers.get('set-cookie'), /k_lang=mr; Path=\/; Max-Age=31536000; SameSite=Lax/);
+    for (const next of ['//evil.example/', 'https://evil.example/', '/\\evil.example']) assert.equal((await html(b, `/lang/hi?next=${encodeURIComponent(next)}`)).location, '/', next);
+    assert.match((await html(b, '/lang/xx')).headers.get('set-cookie'), /k_lang=en;/);
+    assert.match((await html(new Browser(base), '/')).text, /<a href="\/lang\/mr\?next=%2F" lang="mr" hreflang="mr" data-k-setlang="mr">मराठी<\/a>/);
   });
 
-  test('a signed-in person without permission is sent to request access', async () => {
-    as(ASHA);
-    const r = await hit('GET', '/ladwani/');
-    assert.equal(r.status, 302);
-    assert.equal(r.headers.get('location'), '/access/request?project=ladwani');
-    assert.equal((await hit('GET', '/access/request?project=ladwani')).status, 200);
-    assert.equal((await hit('GET', '/access/request?project=atip')).status, 404);
-  });
-
-  test('request, duplicate, approve, open: the whole flow', async () => {
-    as(ASHA);
-    assert.equal((await hit('POST', '/hub/api/access-requests', { project: 'ladwani', role: 'karta' })).status, 201);
-    assert.equal((await hit('POST', '/hub/api/access-requests', { project: 'ladwani', role: 'karta' })).status, 409);
-    assert.equal((await hit('POST', '/hub/api/access-requests', { project: 'ladwani', role: 'god' })).status, 400);
-    assert.equal((await hit('POST', '/hub/api/access-requests', { project: 'atip', role: 'owner' })).status, 404);
-    const pending = await (await hit('GET', '/hub/api/me')).json();
-    assert.equal(pending.projects.find((p) => p.key === 'ladwani').state, 'pending');
-
-    as(RAVI); // a stranger cannot decide
-    assert.equal((await hit('GET', '/hub/api/admin/requests')).status, 403);
-    assert.equal((await hit('POST', '/hub/api/admin/requests/1', { decision: 'approve' })).status, 403);
-
-    as(OWNER);
-    const list = await (await hit('GET', '/hub/api/admin/requests')).json();
-    assert.equal(list.requests.length, 1);
-    assert.equal((await hit('POST', `/hub/api/admin/requests/${list.requests[0].id}`, { decision: 'approve' })).status, 200);
-    assert.equal((await hit('POST', `/hub/api/admin/requests/${list.requests[0].id}`, { decision: 'approve' })).status, 404);
-
-    as(ASHA);
-    const r = await hit('GET', '/ladwani/dashboard');
+  test('robots.txt closes dev and test; the sitemap lists the public pages', async () => {
+    const r = await html(new Browser(base), '/robots.txt');
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { url: '/ladwani/dashboard' });
-    const claims = verifyToken(jwks, lastSeen, { audience: 'ladwani' });
-    assert.equal(claims.sub, 'u-asha'); assert.equal(claims.email, 'asha@example.com'); assert.equal(claims.role, 'karta');
-    assert.equal((await db.get('SELECT COUNT(*) AS n FROM audit_log')).n >= 2, true);
+    assert.match(r.headers.get('content-type'), /text\/plain/);
+    assert.equal(r.text, 'User-agent: *\nDisallow: /\n', 'this suite runs as a non-production tier');
+    const map = await html(new Browser(base), '/sitemap.xml');
+    assert.match(map.headers.get('content-type'), /application\/xml/);
+    for (const p of ['/', '/driving-simulator/', '/environment/', '/ladwani/', '/edu/']) assert.match(map.text, new RegExp(`<loc>https://[^<]+${p.replace(/\//g, '\\/')}</loc>`));
+    assert.doesNotMatch(map.text, /admin|account|ATIP/i);
   });
 
-  test("access to LadWani does not open Education, and its token is not valid there", async () => {
-    as(ASHA);
-    const r = await hit('GET', '/edu/');
-    assert.equal(r.status, 302);
-    assert.equal(r.headers.get('location'), '/access/request?project=edu');
-    assert.throws(() => verifyToken(jwks, lastSeen, { audience: 'edu' }), /another project/);
+  test('the contact form takes its topic from the page that sends people there', async () => {
+    const r = await html(new Browser(base), '/contact?topic=driving');
+    assert.match(r.text, /<option value="driving" selected>Driving Simulator<\/option>/);
+    const topicSelect = (text) => text.match(/<select class="k-select" id="topic"[\s\S]*?<\/select>/)[0];
+    assert.doesNotMatch(topicSelect((await html(new Browser(base), '/contact?topic=<x>')).text), /selected/, 'an unknown topic chooses nothing');
   });
 
-  test("a token the browser sends itself never reaches an app", async () => {
-    as(ASHA);
-    await hit('GET', '/ladwani/', null, { 'x-bkesari-token': 'forged' });
-    assert.notEqual(lastSeen, 'forged');
-    verifyToken(jwks, lastSeen, { audience: 'ladwani' });
+  test('the contact form stores a real message, and keeps out forged, robotic and repeated ones', async () => {
+    const b = new Browser(base);
+    const page = await html(b, '/contact');
+    assert.equal(page.status, 200);
+    const csrf = page.text.match(/name="csrf" value="([^"]+)"/)[1];
+    const stamp = page.text.match(/name="stamp" value="([^"]+)"/)[1];
+    assert.equal(b.get('hub_csrf').path, '/contact');
+    const form = (fields) => new URLSearchParams({ csrf, stamp, name: 'Ramesh Patil', email: '', mobile: '98765 43210', topic: 'ladwani', message: 'How do I add my grandson to the tree?', consent: 'yes', website: '', ...fields }).toString();
+    const post = (fields, extra = {}) => b.fetch('POST', '/contact', { body: form(fields), headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html', ...extra } });
+    const count = async () => (await db.get('SELECT COUNT(*) AS n FROM hub_contact_messages')).n;
+
+    const fast = await post({});
+    assert.equal(fast.status, 303, 'filled in under 3 seconds: answered as sent...');
+    assert.equal(await count(), 0, '...and nothing stored');
+    await new Promise((r) => setTimeout(r, 3100));
+    assert.equal((await post({ website: 'http://spam.example' })).status, 303);
+    assert.equal(await count(), 0, 'the hidden field filled: nothing stored');
+    assert.equal((await post({ csrf: 'forged-token-forged-token' })).status, 403);
+    assert.equal((await post({}, { origin: 'https://evil.example' })).status, 403);
+    const invalid = await post({ message: 'hi', mobile: '123', consent: '' });
+    assert.equal(invalid.status, 400);
+    assert.match(invalid.text, /aria-invalid="true"/);
+    assert.match(invalid.text, /Write a message of at least 10 characters/);
+    assert.equal(await count(), 0);
+    const ok = await post({});
+    assert.equal(ok.status, 303);
+    assert.equal(ok.location, '/contact?sent=1');
+    const row = await db.get('SELECT name, mobile, email, topic, status, lang FROM hub_contact_messages');
+    assert.deepEqual({ ...row }, { name: 'Ramesh Patil', mobile: '9876543210', email: null, topic: 'ladwani', status: 'new', lang: 'en' });
+    for (let i = 0; i < 4; i++) await post({});
+    const limited = await post({});
+    assert.equal(limited.status, 429, 'five messages an hour from one address');
+    assert.match(limited.text, /try again in an hour/);
   });
 
-  test('declining leaves the person without access; revoking removes it', async () => {
-    as(RAVI);
-    await hit('POST', '/hub/api/access-requests', { project: 'edu', role: 'parent' });
-    as(OWNER);
-    const { requests } = await (await hit('GET', '/hub/api/admin/requests')).json();
-    await hit('POST', `/hub/api/admin/requests/${requests[0].id}`, { decision: 'decline' });
-    as(RAVI);
-    assert.equal((await hit('GET', '/edu/')).status, 302);
-    as(OWNER);
-    const { access } = await (await hit('GET', '/hub/api/admin/access')).json();
-    assert.equal((await hit('POST', `/hub/api/admin/access/${access[0].id}/revoke`, {})).status, 200);
-    as(ASHA);
-    assert.equal((await hit('GET', '/ladwani/')).status, 302);
+  test('the hub admin has its own login: no sign-up, lockout, and it edits tiles and the banner', async () => {
+    const anon = new Browser(base);
+    const signInPage = await html(anon, '/admin');
+    assert.equal(signInPage.status, 200);
+    assert.match(signInPage.text, /data-admin-signin/);
+    assert.equal((await anon.fetch('GET', '/admin/api/state')).status, 401);
+    const s = await anon.fetch('GET', '/admin/api/auth/session');
+    assert.equal(s.json.allowSignUp, false);
+    assert.equal((await anon.fetch('POST', '/admin/api/auth/sign-up', { json: { name: 'x', email: 'x@example.com', password: 'whatever-123' }, csrf: s.json.csrf })).status, 403);
+    assert.equal((await anon.fetch('POST', '/admin/api/auth/otp/send', { json: { mobile: '9876543210' }, csrf: s.json.csrf })).status, 404, 'no OTP sign-in for the admin');
+
+    const admin = await adminSignIn();
+    const sid = admin.get('hub_admin_sid');
+    assert.equal(sid.path, '/');
+    assert.equal(sid.httpOnly, true);
+    assert.equal(admin.get('k_admin').value, '1', 'the shell\'s hint that the owner may see ATIP');
+    assert.equal(admin.get('k_admin').httpOnly, false);
+    const state = await admin.fetch('GET', '/admin/api/state');
+    assert.equal(state.status, 200);
+    assert.equal(state.json.tiles.length, 6);
+    assert.ok(state.json.messages.length >= 1, 'the contact inbox');
+
+    const tiles = state.json.tiles.map((x) => (x.key === 'driving' ? { ...x, status: 'beta', benefit_en: 'Book a practice session.', sort_order: 5 } : x));
+    assert.equal((await admin.fetch('PUT', '/admin/api/tiles', { json: { tiles } })).status, 403, 'a write needs the CSRF token');
+    assert.equal((await admin.fetch('PUT', '/admin/api/tiles', { json: { tiles: [{ ...tiles[0], href: 'javascript:alert(1)' }] }, csrf: admin.csrf })).status, 400);
+    assert.equal((await admin.fetch('PUT', '/admin/api/tiles', { json: { tiles }, csrf: admin.csrf })).status, 200);
+    const banner = await admin.fetch('PUT', '/admin/api/announcement', { json: { message_en: 'TaskList is open for everyone.', message_mr: 'टास्कलिस्ट सर्वांसाठी खुली.', kind: 'success', active: true, link: '/tasklist/' }, csrf: admin.csrf });
+    assert.equal(banner.status, 200, banner.text);
+    const home = await html(new Browser(base), '/');
+    const names = [...home.text.matchAll(/<h3 class="k-pcard__name">([^<]+)/g)].map((m) => m[1].trim());
+    assert.equal(names[0], 'Driving Simulator', 'the new order shows straight away');
+    assert.match(home.text, /Book a practice session\./);
+    assert.match(home.text, /TaskList is open for everyone\./);
+    assert.match((await html(new Browser(base), '/', { cookie: 'k_lang=mr' })).text, /टास्कलिस्ट सर्वांसाठी खुली\./);
+    const audit = await db.get("SELECT COUNT(*) AS n FROM hub_admin_audit_log WHERE action IN ('tiles-saved','announcement-saved')");
+    assert.equal(audit.n, 2);
+
+    const other = new Browser(base);
+    const s2 = await other.fetch('GET', '/admin/api/auth/session');
+    for (let i = 0; i < 5; i++) await other.fetch('POST', '/admin/api/auth/sign-in', { json: { identifier: OWNER.email, password: 'nope-nope-1' }, csrf: s2.json.csrf });
+    const locked = await other.fetch('POST', '/admin/api/auth/sign-in', { json: { identifier: OWNER.email, password: OWNER.password }, csrf: s2.json.csrf });
+    assert.equal(locked.status, 423, 'five wrong passwords lock the admin too');
+    await db.run("UPDATE hub_admin_users SET locked_until = NULL, failed_attempts = 0");
   });
 
-  test('cross-site POSTs are refused', async () => {
-    as(OWNER);
-    const r = await hit('POST', '/hub/api/admin/requests/1', { decision: 'approve' }, { origin: 'https://evil.example' });
-    assert.equal(r.status, 403);
-  });
-
-  test('an impossible id on the admin routes is a 404, never a 500', async () => {
-    as(OWNER);
-    for (const id of ['99999999999999999999', '1.5', '1e400', '-1', 'abc']) {
-      assert.equal((await hit('POST', `/hub/api/admin/requests/${id}`, { decision: 'approve' })).status, 404, `decide ${id}`);
-      assert.equal((await hit('POST', `/hub/api/admin/access/${id}/revoke`, {})).status, 404, `revoke ${id}`);
+  test('ATIP is the owner\'s alone: a plain 404 for everyone else, the snapshot for the owner', async () => {
+    const page = (n) => `<html><head><title>t</title></head><body><div class="acts"><button>Confirm order</button></div><p>snapshot ${n}</p></body></html>`;
+    const anon = new Browser(base);
+    assert.equal((await anon.fetch('POST', '/ATIP/api/snapshot', { json: { html: page(1) }, headers: { authorization: 'Bearer nope' } })).status, 401);
+    for (const n of [1, 2]) {
+      const r = await anon.fetch('POST', '/atip/api/snapshot', { json: { html: page(n), trade_date: '2026-11-03', generated_at: '2026-11-03T15:30:00' }, headers: { authorization: 'Bearer publish-token' } });
+      assert.equal(r.status, 200, r.text);
     }
+    assert.equal((await db.get('SELECT COUNT(*) AS n FROM atip_snapshots')).n, 1, 'only the newest is kept');
+    assert.equal((await html(anon, '/ATIP/')).status, 404);
+    assert.equal((await html(anon, '/ATIP')).status, 404, 'even the slash redirect gives nothing away');
+    const admin = await adminSignIn();
+    const shown = await html(admin, '/ATIP/');
+    assert.equal(shown.status, 200);
+    assert.match(shown.text, /snapshot 2/);
+    assert.match(shown.text, /trade date 2026-11-03/);
+    assert.match(shown.headers.get('content-security-policy'), /connect-src 'none'/, 'ATIP keeps its own policy');
+    assert.match(shown.text, /<style id="bk-readonly">[^<]*\.acts/);
+    assert.ok(shown.text.indexOf('id="bk-readonly"') < shown.text.indexOf('class="acts"'));
+    // Without </head> the controls are still hidden.
+    await anon.fetch('POST', '/ATIP/api/snapshot', { json: { html: '<html><body><div class="acts">x</div></body></html>' }, headers: { authorization: 'Bearer publish-token' } });
+    const noHead = (await html(admin, '/ATIP/')).text;
+    assert.ok(noHead.indexOf('id="bk-readonly"') < noHead.indexOf('class="acts"'));
+    // An editor (not the owner) is no one at ATIP.
+    await db.run("INSERT INTO hub_admin_users (email, name, password_hash, role) SELECT 'editor@example.com', 'Ed', password_hash, 'editor' FROM hub_admin_users WHERE role = 'owner'");
+    const ed = new Browser(base);
+    const s = await ed.fetch('GET', '/admin/api/auth/session');
+    await ed.fetch('POST', '/admin/api/auth/sign-in', { json: { identifier: 'editor@example.com', password: OWNER.password }, csrf: s.json.csrf });
+    assert.equal(ed.get('k_admin').value, '0');
+    assert.equal((await html(ed, '/ATIP/')).status, 404);
   });
 
-  test('/global-warming redirects permanently to /environment', async () => {
-    const r = await hit('GET', '/global-warming/');
-    assert.equal(r.status, 301);
-    assert.equal(r.headers.get('location'), '/environment/');
+  test('error pages, the style guide and security headers', async () => {
+    const b = new Browser(base);
+    const nf = await html(b, '/no-such-page');
+    assert.equal(nf.status, 404);
+    assert.match(nf.text, /We could not find that page/);
+    assert.match(nf.text, /<header class="ks-bar/);
+    assert.equal((await b.fetch('GET', '/no/api/thing')).json.error, 'Not found');
+    const home = await html(b, '/');
+    const csp = home.headers.get('content-security-policy');
+    assert.match(csp, /script-src 'self'(;|$)/, 'no inline scripts on the hub');
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(home.headers.get('x-frame-options'), 'DENY');
+    assert.match(home.headers.get('referrer-policy'), /strict-origin/);
+    assert.equal(home.headers.get('strict-transport-security'), null, 'HSTS only over https');
+    const https = await html(b, '/', { 'x-forwarded-proto': 'https' });
+    assert.equal(https.headers.get('strict-transport-security'), 'max-age=31536000');
+    assert.match((await html(b, '/kesari-ui/1.1.0/kesari.css')).headers.get('cache-control'), /immutable/);
+    // 127.0.0.1 is the dev tier: the style guide is there, and not on production.
+    assert.equal((await html(b, '/styleguide/')).status, 200);
+    process.env.APP_ENV = 'prod';
+    try {
+      assert.equal((await html(b, '/styleguide/')).status, 404);
+    } finally { process.env.APP_ENV = ''; }
+    assert.equal((await html(b, '/global-warming/x?y=1')).location, '/environment/x?y=1');
   });
 });

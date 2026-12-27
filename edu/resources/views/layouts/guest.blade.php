@@ -1,30 +1,62 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-project="education" data-locale="{{ app()->getLocale() }}">
     <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta name="csrf-token" content="{{ csrf_token() }}">
-
-        <title>{{ config('app.name', 'Laravel') }}</title>
-
-        <!-- Fonts -->
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link href="https://fonts.bunny.net/css?family=figtree:400,500,600&display=swap" rel="stylesheet" />
-
-        <!-- Scripts -->
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @include('layouts.partials.head')
     </head>
-    <body class="font-sans text-gray-900 antialiased">
-        <div class="min-h-screen flex flex-col sm:justify-center items-center pt-6 sm:pt-0 bg-gray-100">
-            <div>
-                <a href="{{ url('/') }}" wire:navigate>
-                    <x-application-logo class="w-20 h-20 fill-current text-gray-500" />
-                </a>
-            </div>
+    <body class="font-sans antialiased">
+        <a href="#main-content" class="k-skip">{{ __('Skip to main content') }}</a>
 
-            <div class="w-full sm:max-w-md mt-6 px-6 py-4 bg-white shadow-md overflow-hidden sm:rounded-lg">
-                {{ $slot }}
+        <div data-bkesari-menu data-me-url="{{ url('/shell/me') }}" class="contents"></div>
+
+        <div id="main" class="contents"></div>
+        <main id="main-content" class="k-main edu-auth-main" tabindex="-1">
+            <div class="edu-auth-grid">
+                <div class="k-card edu-auth">
+                    <a href="{{ route('home') }}" wire:navigate class="edu-project">
+                        <span class="k-picon k-picon--sm"><x-k-icon name="education" /></span>
+                        <span>{{ __('Education') }}</span>
+                    </a>
+
+                    {{ $slot }}
+
+                    <p class="edu-auth__separate">
+                        <x-k-icon name="lock" class="k-icon--sm" />
+                        <span>
+                            <strong>{{ __('This is a separate account for Education.') }}</strong>
+                            {{ __('Signing in here does not sign you in to other bkesari projects, and their accounts do not work here.') }}
+                        </span>
+                    </p>
+                </div>
+
+                {{-- What an account is for, beside the form on wide screens.
+                     On a phone the form is the whole job, so this waits. --}}
+                <aside class="edu-auth-aside hidden lg:block" aria-labelledby="edu-auth-aside-title">
+                    <h2 id="edu-auth-aside-title">{{ __('Know your school. Be heard, safely.') }}</h2>
+                    <ul class="edu-points" role="list">
+                        <li>
+                            <span class="k-picon k-picon--sm"><x-k-icon name="school" /></span>
+                            <div>
+                                <h3>{{ __('Compare schools honestly') }}</h3>
+                                <p>{{ __('Fees year by year, the facilities a school claims next to what families report, and how it has changed over time.') }}</p>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="k-picon k-picon--sm"><x-k-icon name="shield" /></span>
+                            <div>
+                                <h3>{{ __('Raise a concern safely') }}</h3>
+                                <p>{{ __('Complaints are faceless: the school sees that a verified parent or student raised it, never who. Follow it until it is actually resolved.') }}</p>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="k-picon k-picon--sm"><x-k-icon name="sprout" /></span>
+                            <div>
+                                <h3>{{ __('Follow your child’s growth') }}</h3>
+                                <p>{{ __('With your consent, teachers and family keep a shared record of what is going well and what comes next. No ranks, no labels.') }}</p>
+                            </div>
+                        </li>
+                    </ul>
+                </aside>
             </div>
-        </div>
+        </main>
     </body>
 </html>
