@@ -113,6 +113,13 @@ new #[Layout('layouts.app')] class extends Component
         </div>
 
         <div class="bg-white rounded-lg shadow p-6">
+            <h3 class="font-semibold text-gray-900 mb-2">Competitive exams</h3>
+            <p class="text-sm text-gray-600 mb-3">See your child's marked papers.</p>
+            <a href="{{ route('competitive-exams.index') }}" wire:navigate
+                class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm rounded-md hover:bg-indigo-700">See results</a>
+        </div>
+
+        <div class="bg-white rounded-lg shadow p-6">
             <a href="{{ route('retaliation.create') }}" wire:navigate class="inline-flex items-center px-3 py-1.5 bg-gray-800 text-white text-sm rounded-md hover:bg-gray-700">Report Retaliation</a>
         </div>
 

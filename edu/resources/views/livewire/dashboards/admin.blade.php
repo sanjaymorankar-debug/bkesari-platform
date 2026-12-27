@@ -42,6 +42,10 @@ new #[Layout('layouts.app')] class extends Component
                     <div class="font-medium text-gray-900">School Rating Weights</div>
                     <div class="text-xs text-gray-500 mt-1">Configure School Quality Index dimension weights</div>
                 </a>
+                <a href="{{ route('competitive-exams.index') }}" wire:navigate class="block border rounded-lg p-4 hover:bg-gray-50">
+                    <div class="font-medium text-gray-900">Competitive Exams</div>
+                    <div class="text-xs text-gray-500 mt-1">Write and publish platform papers, Std 4 to 12</div>
+                </a>
                 <a href="{{ route('admin.categories') }}" wire:navigate class="block border rounded-lg p-4 hover:bg-gray-50">
                     <div class="font-medium text-gray-900">Complaint Categories</div>
                     <div class="text-xs text-gray-500 mt-1">Add, rename, or retire complaint categories</div>

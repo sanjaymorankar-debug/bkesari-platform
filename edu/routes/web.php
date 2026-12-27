@@ -59,6 +59,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('schools/{school}/facilities/rate', 'facilities.rate')->name('facilities.rate')->middleware('role:parent|student');
     Volt::route('schools/{school}/courses/rate', 'courses.rate')->name('courses.rate')->middleware('role:parent|student');
 
+    // Competitive exams (Std 4 to 12). No role middleware: who may set, sit or
+    // see a paper depends on the school and the child, and ExamAccessService
+    // decides that inside each component.
+    Volt::route('competitive-exams', 'competitive-exams.index')->name('competitive-exams.index');
+    Volt::route('competitive-exams/{exam}/edit', 'competitive-exams.edit')->name('competitive-exams.edit');
+    Volt::route('competitive-exams/{exam}/take', 'competitive-exams.take')->name('competitive-exams.take');
+    Volt::route('competitive-exams/{exam}/results', 'competitive-exams.results')->name('competitive-exams.results');
+    Volt::route('exam-attempts/{attempt}', 'competitive-exams.result')->name('competitive-exams.result');
+
     // Spec section 25. Anyone signed in may report a safeguarding concern —
     // the duty under POCSO section 19 falls on any person, so the reporting
     // route is deliberately not restricted by role. Handling them is.

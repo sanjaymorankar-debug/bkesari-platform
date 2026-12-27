@@ -172,7 +172,7 @@ Run in order, from `edu/`. Each row's command is literal; the "passes when" colu
 | 6 | S2 | `php artisan test --testsuite=Unit` | all pass |
 | 7 | S3a | `php artisan test` (SQLite, in memory) | all pass; exactly the 5 skips section 5 names (`vendor/bin/phpunit --display-skipped` lists them) |
 | 8 | S3a | `DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=bk_edu_test DB_USERNAME=bk_edu DB_PASSWORD=$BK_EDU_PASS php artisan test` | all pass, **0 skipped** |
-| 9 | S3b | `DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_test" php artisan migrate:fresh --seed --force`, then `psql "$PG:5432/bk_edu_test" -Atc "select (select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'), (select count(*) from migrations), (select count(*) from users), (select count(*) from schools), (select count(*) from complaints), (select extname from pg_extension where extname='citext')"` | exit 0; `74\|67\|289\|20\|100\|citext` |
+| 9 | S3b | `DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_test" php artisan migrate:fresh --seed --force`, then `psql "$PG:5432/bk_edu_test" -Atc "select (select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'), (select count(*) from migrations), (select count(*) from users), (select count(*) from schools), (select count(*) from complaints), (select extname from pg_extension where extname='citext')"` | exit 0; `79\|68\|289\|20\|100\|citext` |
 | 10 | S3c | the SQL load, below | every file exit 0; `compare_schema.py` prints `schemas match` (it refuses a dump with no `CREATE TABLE`, so a failed `pg_dump` cannot pass); re-running 02 and 03 exits 0; `migrate --pretend` says `Nothing to migrate` |
 | 11 | S3d | the incremental scripts, below | every file exit 0; `compare_schema.py` prints `schemas match` |
 | 12 | S4 | `npm ci && rm -rf /tmp/edu-build && npx vite build --outDir /tmp/edu-build --emptyOutDir && diff -r /tmp/edu-build public/build` | `diff` prints nothing: the committed build is exactly what the sources produce |
@@ -211,10 +211,11 @@ that stopped at migration 40):
 ```bash
 psql -d postgres -c 'DROP DATABASE IF EXISTS bk_edu_sql' -c 'CREATE DATABASE bk_edu_sql OWNER bk_edu'   # as a superuser
 export DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_sql"
-php artisan migrate --force && php artisan migrate:rollback --step=27 --force   # 40 migrations left
+php artisan migrate --force && php artisan migrate:rollback --step=28 --force   # 40 migrations left
 for f in 2026_09_02_student_growth_career_modules 2026_09_03_school_core_udise_fees_facilities \
          2026_09_03_safeguarding_exams_health 2026_09_03_benchmark_references \
-         2026_09_03_courses_and_ratings 2026_09_03_replies_and_data_rights; do
+         2026_09_03_courses_and_ratings 2026_09_03_replies_and_data_rights \
+         2026_12_27_competitive_exams; do
   psql "$PG:5432/bk_edu_sql?sslmode=require" -q -v ON_ERROR_STOP=1 -1 -f database/sql/$f.sql > /dev/null || echo "FAIL $f"
 done
 php artisan migrate --force                     # runs only the citext and hub_user_id migrations
@@ -270,7 +271,7 @@ or script error from the hub's origin.
 |---|---|---|
 | no tracked secrets | `git ls-files edu database/edu \| grep -E '(^\|/)\.env($\|\.)\|\.pem$\|\.key$\|id_rsa'` and `git grep -nIE 'AKIA[0-9A-Z]{16}\|-----BEGIN [A-Z ]*PRIVATE KEY\|ghp_[A-Za-z0-9]{30}\|npg_[A-Za-z0-9]{8,}' -- edu database/edu` | only `edu/.env.example`, with no value after `DB_PASSWORD=`, `DB_URL=`, `DB_URL_UNPOOLED=`, `APP_KEY=`; the grep prints nothing |
 | the suite refuses a hosted database | `DB_URL_UNPOOLED='postgresql://x:y@ep-example.ap-southeast-1.aws.neon.invalid/bk_edu' php artisan test --filter=ExampleTest` and `DB_CONNECTION=pgsql DB_HOST=ep-example.ap-southeast-1.aws.neon.invalid php artisan test --filter=ExampleTest` | both stop with `Refusing to run tests: the [pgsql_unpooled]` / `[pgsql] connection's host [...] is not a local database server`, before any connection (`tests/TestCase.php`) |
-| every protected page refuses a guest | with S5's servers up: `python3 tests/smoke/guest_routes.py /tmp/edu-routes.json http://127.0.0.1:3105/edu` | `0 not sent to .../edu/login` (56 routes at baseline) |
+| every protected page refuses a guest | with S5's servers up: `python3 tests/smoke/guest_routes.py /tmp/edu-routes.json http://127.0.0.1:3105/edu` | `0 not sent to .../edu/login` (56 routes at the 2026-10-24 baseline, 61 since competitive exams) |
 | nothing private served | `http.sh`'s last block (S5) | all PASS |
 | PHP dependencies | `composer audit` | report-only: list each advisory in the report with whether this app reaches it (`No security vulnerability advisories found.` at baseline, Laravel 13.38.0) |
 | JS build dependencies | `npm audit` and `npm audit --omit=dev` | report-only; `--omit=dev` must find 0 (nothing from npm is shipped but the built files) |
@@ -323,6 +324,7 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-18 | The committed build matches its manifest and is exactly what the sources produce | S1 row 5, S4 |
 | EDU-CR-19 | Every protected GET route refuses a guest; no private file is served; complaint evidence downloads only for those the complaint policy allows, and only through its own complaint; the suite refuses a hosted database | S6 `guest_routes.py`, `http.sh`, the S6 refusal check; `ComplaintEvidenceTest` (3); `NeonReadinessTest`'s three `test_the_suite_refuses_*` |
 | EDU-CR-20 | No score, rank or label column in the growth or benchmark tables; a school cannot verify itself | `NoLabelingRulesTest`, `BenchmarkHonestyTest`, `UdiseVerificationTest`, `ClaimedVsExperiencedTest` |
+| EDU-CR-21 | Competitive exams: marks add up option by option and never go below 0 for a question; the exam page never shows which options are correct; one sitting on the server's clock; a child's marks reach only the child, their guardian and their school's setters | `CompetitiveExamTest`, `StarterExamPaperTest` |
 
 ### R3 — change-area map
 
@@ -385,6 +387,10 @@ league/commonmark 2.10.0 → 2.10.4, 46 packages in all): every count below is u
 | 15 | S7.2 / 7.3 routing | not possible (no direct-endpoint setting existed) | exit 0 / 1 / 1 as specified; 0 under `config:cache`, cache cleared |
 | 15 | S7.5 channel_binding | **FAIL**: `channel_binding=require` dropped, connected anyway | refused by PgBouncer 1.22 with `channel binding is required`; the direct endpoint connects |
 | 15 | S7.8 contention, 6 × 10 through the pooler | **FAIL** (retry only, measured before the lock): 4 of 6 processes failed, 29 created | 60 created, 60 distinct; 2 s |
+
+**Competitive exams (2026-12-27)** added 1 migration, 5 tables, 5 routes and 69 tests, so the
+floors are now 502 tests, 79 tables, 68 migrations, 81 routes and 61 guest routes. The table
+above is the 2026-10-24 measurement and is left as measured.
 
 Pint's baseline list: `app/Routing/BasePathRedirector.php`, `bootstrap/app.php`,
 `bootstrap/providers.php`, `database/seeders/FacilitySeeder.php`,
@@ -458,7 +464,7 @@ Written to `.claude/test-runs/<UTC yyyymmdd-hhmmss>-edu-tester.md` and copied to
 | ID | Result | Evidence |
 |---|---|---|
 | EDU-CR-01 | PASS | <test name, or the smoke line> |
-| ... all 20 ... |
+| ... all 21 ... |
 
 ## Defects
 

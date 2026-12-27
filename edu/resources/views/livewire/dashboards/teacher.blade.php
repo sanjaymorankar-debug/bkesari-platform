@@ -60,6 +60,13 @@ new #[Layout('layouts.app')] class extends Component
         </div>
 
         <div class="bg-white rounded-lg shadow p-6">
+            <h3 class="font-semibold text-gray-900 mb-2">Competitive exams</h3>
+            <p class="text-sm text-gray-600 mb-3">Write papers, set the marks for each option, and see results.</p>
+            <a href="{{ route('competitive-exams.index') }}" wire:navigate
+                class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm rounded-md hover:bg-indigo-700">Open exams</a>
+        </div>
+
+        <div class="bg-white rounded-lg shadow p-6">
             <h3 class="font-semibold text-gray-900 mb-1">Student Growth</h3>
             <p class="text-xs text-gray-400 mb-4">
                 Students whose guardian has agreed to growth tracking. A child whose family has not

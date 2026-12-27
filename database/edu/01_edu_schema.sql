@@ -1,5 +1,5 @@
--- Education (Laravel) database for PostgreSQL: all 74 tables + the migrations log.
--- Generated 2026-10-09 (users.hub_user_id added 2026-10-25) from the 67 migrations in edu/database/migrations, run with
+-- Education (Laravel) database for PostgreSQL: all 79 tables + the migrations log.
+-- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, competitive exams 2026-12-27) from the 68 migrations in edu/database/migrations, run with
 -- `php artisan migrate` on PostgreSQL 16 and dumped with `pg_dump --schema-only --no-owner
 -- --no-privileges`. It is therefore exactly what the app's own migrations create on
 -- PostgreSQL: enum() columns are varchar + CHECK constraints, booleans are boolean, json is
@@ -351,6 +351,42 @@ CREATE SEQUENCE public.coaching_programmes_id_seq
 --
 
 ALTER SEQUENCE public.coaching_programmes_id_seq OWNED BY public.coaching_programmes.id;
+
+--
+-- Name: competitive_exams; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.competitive_exams (
+    id bigint NOT NULL,
+    school_id bigint,
+    title character varying(150) NOT NULL,
+    standard smallint NOT NULL,
+    duration_minutes smallint DEFAULT '180'::smallint NOT NULL,
+    instructions text,
+    status character varying(255) DEFAULT 'draft'::character varying NOT NULL,
+    published_at timestamp(0) without time zone,
+    created_by_user_id bigint,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT competitive_exams_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'published'::character varying])::text[])))
+);
+
+--
+-- Name: competitive_exams_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.competitive_exams_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: competitive_exams_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.competitive_exams_id_seq OWNED BY public.competitive_exams.id;
 
 --
 -- Name: complaint_categories; Type: TABLE; Schema: public; Owner: -
@@ -790,6 +826,144 @@ CREATE SEQUENCE public.districts_id_seq
 --
 
 ALTER SEQUENCE public.districts_id_seq OWNED BY public.districts.id;
+
+--
+-- Name: exam_answers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exam_answers (
+    id bigint NOT NULL,
+    exam_attempt_id bigint NOT NULL,
+    exam_question_id bigint NOT NULL,
+    selected_option_ids json NOT NULL,
+    marked_for_review boolean DEFAULT false NOT NULL,
+    result character varying(255),
+    marks_awarded numeric(6,2),
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT exam_answers_result_check CHECK (((result)::text = ANY ((ARRAY['correct'::character varying, 'partly_correct'::character varying, 'incorrect'::character varying, 'unanswered'::character varying])::text[])))
+);
+
+--
+-- Name: exam_answers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.exam_answers_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: exam_answers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.exam_answers_id_seq OWNED BY public.exam_answers.id;
+
+--
+-- Name: exam_attempts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exam_attempts (
+    id bigint NOT NULL,
+    competitive_exam_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    started_at timestamp(0) without time zone NOT NULL,
+    ends_at timestamp(0) without time zone NOT NULL,
+    submitted_at timestamp(0) without time zone,
+    marks_awarded numeric(8,2),
+    marks_available numeric(8,2),
+    correct_count smallint DEFAULT '0'::smallint NOT NULL,
+    partly_correct_count smallint DEFAULT '0'::smallint NOT NULL,
+    incorrect_count smallint DEFAULT '0'::smallint NOT NULL,
+    unanswered_count smallint DEFAULT '0'::smallint NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+--
+-- Name: exam_attempts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.exam_attempts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: exam_attempts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.exam_attempts_id_seq OWNED BY public.exam_attempts.id;
+
+--
+-- Name: exam_question_options; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exam_question_options (
+    id bigint NOT NULL,
+    exam_question_id bigint NOT NULL,
+    "position" smallint NOT NULL,
+    option_text text NOT NULL,
+    is_correct boolean DEFAULT false NOT NULL,
+    marks numeric(6,2) DEFAULT '0'::numeric NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+--
+-- Name: exam_question_options_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.exam_question_options_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: exam_question_options_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.exam_question_options_id_seq OWNED BY public.exam_question_options.id;
+
+--
+-- Name: exam_questions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exam_questions (
+    id bigint NOT NULL,
+    competitive_exam_id bigint NOT NULL,
+    "position" smallint NOT NULL,
+    subject character varying(60) NOT NULL,
+    answer_type character varying(255) NOT NULL,
+    question_text text NOT NULL,
+    explanation text,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT exam_questions_answer_type_check CHECK (((answer_type)::text = ANY ((ARRAY['one_correct'::character varying, 'multiple_correct'::character varying])::text[])))
+);
+
+--
+-- Name: exam_questions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.exam_questions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: exam_questions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.exam_questions_id_seq OWNED BY public.exam_questions.id;
 
 --
 -- Name: external_exams; Type: TABLE; Schema: public; Owner: -
@@ -2521,6 +2695,12 @@ ALTER TABLE ONLY public.career_interest_profiles ALTER COLUMN id SET DEFAULT nex
 ALTER TABLE ONLY public.coaching_programmes ALTER COLUMN id SET DEFAULT nextval('public.coaching_programmes_id_seq'::regclass);
 
 --
+-- Name: competitive_exams id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.competitive_exams ALTER COLUMN id SET DEFAULT nextval('public.competitive_exams_id_seq'::regclass);
+
+--
 -- Name: complaint_categories id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2591,6 +2771,30 @@ ALTER TABLE ONLY public.data_subject_requests ALTER COLUMN id SET DEFAULT nextva
 --
 
 ALTER TABLE ONLY public.districts ALTER COLUMN id SET DEFAULT nextval('public.districts_id_seq'::regclass);
+
+--
+-- Name: exam_answers id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_answers ALTER COLUMN id SET DEFAULT nextval('public.exam_answers_id_seq'::regclass);
+
+--
+-- Name: exam_attempts id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_attempts ALTER COLUMN id SET DEFAULT nextval('public.exam_attempts_id_seq'::regclass);
+
+--
+-- Name: exam_question_options id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_question_options ALTER COLUMN id SET DEFAULT nextval('public.exam_question_options_id_seq'::regclass);
+
+--
+-- Name: exam_questions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_questions ALTER COLUMN id SET DEFAULT nextval('public.exam_questions_id_seq'::regclass);
 
 --
 -- Name: external_exams id; Type: DEFAULT; Schema: public; Owner: -
@@ -2954,6 +3158,13 @@ ALTER TABLE ONLY public.coaching_programmes
     ADD CONSTRAINT coaching_programmes_pkey PRIMARY KEY (id);
 
 --
+-- Name: competitive_exams competitive_exams_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.competitive_exams
+    ADD CONSTRAINT competitive_exams_pkey PRIMARY KEY (id);
+
+--
 -- Name: complaint_categories complaint_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3085,6 +3296,55 @@ ALTER TABLE ONLY public.districts
 
 ALTER TABLE ONLY public.districts
     ADD CONSTRAINT districts_state_id_name_unique UNIQUE (state_id, name);
+
+--
+-- Name: exam_answers exam_answers_once_per_question_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_answers
+    ADD CONSTRAINT exam_answers_once_per_question_unique UNIQUE (exam_attempt_id, exam_question_id);
+
+--
+-- Name: exam_answers exam_answers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_answers
+    ADD CONSTRAINT exam_answers_pkey PRIMARY KEY (id);
+
+--
+-- Name: exam_attempts exam_attempts_one_sitting_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_attempts
+    ADD CONSTRAINT exam_attempts_one_sitting_unique UNIQUE (competitive_exam_id, student_user_id);
+
+--
+-- Name: exam_attempts exam_attempts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_attempts
+    ADD CONSTRAINT exam_attempts_pkey PRIMARY KEY (id);
+
+--
+-- Name: exam_question_options exam_question_options_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_question_options
+    ADD CONSTRAINT exam_question_options_pkey PRIMARY KEY (id);
+
+--
+-- Name: exam_question_options exam_question_options_position_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_question_options
+    ADD CONSTRAINT exam_question_options_position_unique UNIQUE (exam_question_id, "position");
+
+--
+-- Name: exam_questions exam_questions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_questions
+    ADD CONSTRAINT exam_questions_pkey PRIMARY KEY (id);
 
 --
 -- Name: external_exams external_exams_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3717,6 +3977,12 @@ CREATE INDEX career_profile_student_date_idx ON public.career_interest_profiles 
 CREATE INDEX coaching_school_year_idx ON public.coaching_programmes USING btree (school_id, academic_year);
 
 --
+-- Name: competitive_exams_standard_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX competitive_exams_standard_status_idx ON public.competitive_exams USING btree (standard, status);
+
+--
 -- Name: complaints_anonymous_ref_index; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3793,6 +4059,18 @@ CREATE INDEX data_subject_requests_status_index ON public.data_subject_requests 
 --
 
 CREATE INDEX dsr_subject_created_idx ON public.data_subject_requests USING btree (subject_user_id, created_at);
+
+--
+-- Name: exam_attempts_student_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exam_attempts_student_idx ON public.exam_attempts USING btree (student_user_id);
+
+--
+-- Name: exam_questions_exam_position_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exam_questions_exam_position_idx ON public.exam_questions USING btree (competitive_exam_id, "position");
 
 --
 -- Name: external_exams_school_year_idx; Type: INDEX; Schema: public; Owner: -
@@ -4230,6 +4508,20 @@ ALTER TABLE ONLY public.coaching_programmes
     ADD CONSTRAINT coaching_programmes_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
 
 --
+-- Name: competitive_exams competitive_exams_created_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.competitive_exams
+    ADD CONSTRAINT competitive_exams_created_by_user_id_foreign FOREIGN KEY (created_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
+-- Name: competitive_exams competitive_exams_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.competitive_exams
+    ADD CONSTRAINT competitive_exams_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+--
 -- Name: complaint_evidence complaint_evidence_complaint_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4396,6 +4688,48 @@ ALTER TABLE ONLY public.data_subject_requests
 
 ALTER TABLE ONLY public.districts
     ADD CONSTRAINT districts_state_id_foreign FOREIGN KEY (state_id) REFERENCES public.states(id) ON DELETE CASCADE;
+
+--
+-- Name: exam_answers exam_answers_exam_attempt_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_answers
+    ADD CONSTRAINT exam_answers_exam_attempt_id_foreign FOREIGN KEY (exam_attempt_id) REFERENCES public.exam_attempts(id) ON DELETE CASCADE;
+
+--
+-- Name: exam_answers exam_answers_exam_question_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_answers
+    ADD CONSTRAINT exam_answers_exam_question_id_foreign FOREIGN KEY (exam_question_id) REFERENCES public.exam_questions(id) ON DELETE CASCADE;
+
+--
+-- Name: exam_attempts exam_attempts_competitive_exam_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_attempts
+    ADD CONSTRAINT exam_attempts_competitive_exam_id_foreign FOREIGN KEY (competitive_exam_id) REFERENCES public.competitive_exams(id) ON DELETE CASCADE;
+
+--
+-- Name: exam_attempts exam_attempts_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_attempts
+    ADD CONSTRAINT exam_attempts_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+--
+-- Name: exam_question_options exam_question_options_exam_question_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_question_options
+    ADD CONSTRAINT exam_question_options_exam_question_id_foreign FOREIGN KEY (exam_question_id) REFERENCES public.exam_questions(id) ON DELETE CASCADE;
+
+--
+-- Name: exam_questions exam_questions_competitive_exam_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_questions
+    ADD CONSTRAINT exam_questions_competitive_exam_id_foreign FOREIGN KEY (competitive_exam_id) REFERENCES public.competitive_exams(id) ON DELETE CASCADE;
 
 --
 -- Name: external_exams external_exams_recorded_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5043,5 +5377,6 @@ INSERT INTO public.migrations VALUES
 	(64, '2026_09_03_100018_create_school_replies_table', 1),
 	(65, '2026_09_03_100019_create_data_subject_requests_table', 1),
 	(66, '2026_10_09_000000_make_user_email_case_insensitive_on_pgsql', 1),
-	(67, '2026_10_25_000000_add_hub_user_id_to_users', 1) ON CONFLICT DO NOTHING;
-SELECT pg_catalog.setval('public.migrations_id_seq', 67, true);
+	(67, '2026_10_25_000000_add_hub_user_id_to_users', 1),
+	(68, '2026_12_27_100000_create_competitive_exam_tables', 1) ON CONFLICT DO NOTHING;
+SELECT pg_catalog.setval('public.migrations_id_seq', 68, true);

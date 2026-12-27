@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\CompetitiveExam;
+use App\Models\ExamAnswer;
+use App\Models\ExamAttempt;
+use App\Models\ExamQuestion;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * One student's sitting of one paper: start, save answers, submit, mark.
+ *
+ * The clock is the server's. The countdown on the page is only a display, so
+ * changing the device's time or keeping the page open buys nothing.
+ */
+class ExamAttemptService
+{
+    public function __construct(
+        private readonly ExamAccessService $access,
+        private readonly ExamMarkingService $marking,
+    ) {}
+
+    /** Start the paper, or return to the sitting already in progress. */
+    public function start(User $student, CompetitiveExam $exam): ExamAttempt
+    {
+        // Locked so a setter cannot reopen the paper for editing in between.
+        return DB::transaction(function () use ($student, $exam): ExamAttempt {
+            $exam = CompetitiveExam::whereKey($exam->id)->lockForUpdate()->firstOrFail();
+            abort_unless($this->access->canSit($student, $exam), 403, 'This paper is not open to you.');
+
+            $now = now()->startOfSecond();
+
+            return ExamAttempt::firstOrCreate(
+                ['competitive_exam_id' => $exam->id, 'student_user_id' => $student->id],
+                ['started_at' => $now, 'ends_at' => $now->copy()->addMinutes($exam->duration_minutes)],
+            );
+        });
+    }
+
+    /**
+     * @param  list<int|string>  $optionIds
+     *
+     * @throws ValidationException
+     */
+    public function saveAnswer(ExamAttempt $attempt, int $questionId, array $optionIds, bool $markedForReview): void
+    {
+        DB::transaction(function () use ($attempt, $questionId, $optionIds, $markedForReview): void {
+            // Locked so an answer cannot slip in while the paper is being marked.
+            $attempt = ExamAttempt::whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+
+            if ($attempt->isSubmitted() || $attempt->isOutOfTime()) {
+                throw ValidationException::withMessages(['answer' => 'Time is up, so this answer was not saved.']);
+            }
+
+            $question = ExamQuestion::where('competitive_exam_id', $attempt->competitive_exam_id)
+                ->with('options')->findOrFail($questionId);
+
+            $ids = array_values(array_unique(array_map('intval', $optionIds)));
+
+            if (array_diff($ids, $question->options->pluck('id')->all()) !== []
+                || ($question->answer_type === 'one_correct' && count($ids) > 1)) {
+                throw ValidationException::withMessages(['answer' => 'That is not a valid answer to this question.']);
+            }
+
+            ExamAnswer::updateOrCreate(
+                ['exam_attempt_id' => $attempt->id, 'exam_question_id' => $question->id],
+                ['selected_option_ids' => $ids, 'marked_for_review' => $markedForReview],
+            );
+        });
+    }
+
+    /** Mark the paper. Safe to call twice: a marked paper is returned unchanged. */
+    public function submit(ExamAttempt $attempt): ExamAttempt
+    {
+        return DB::transaction(function () use ($attempt): ExamAttempt {
+            $attempt = ExamAttempt::whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+
+            if ($attempt->isSubmitted()) {
+                return $attempt;
+            }
+
+            $answers = $attempt->answers()->get()->keyBy('exam_question_id');
+            $counts = array_fill_keys(array_keys(ExamAnswer::RESULTS), 0);
+            $awarded = 0.0;
+            $available = 0.0;
+            $markedAlike = [];
+
+            foreach ($attempt->exam->questions()->with('options')->get() as $question) {
+                $answer = $answers->get($question->id);
+                $marked = $this->marking->mark($question, $answer->selected_option_ids ?? []);
+
+                if ($answer) {
+                    $markedAlike[$marked['result'].' '.$marked['marks']]['values'] = ['result' => $marked['result'], 'marks_awarded' => $marked['marks']];
+                    $markedAlike[$marked['result'].' '.$marked['marks']]['ids'][] = $answer->id;
+                }
+
+                $counts[$marked['result']]++;
+                $awarded += $marked['marks'];
+                $available += $marked['full_marks'];
+            }
+
+            // One statement for all the answers with the same marks, not one for each of 200.
+            foreach ($markedAlike as $group) {
+                ExamAnswer::whereKey($group['ids'])->update($group['values']);
+            }
+
+            $attempt->update([
+                // Late marking of an abandoned paper still records when time ran out.
+                'submitted_at' => $attempt->isOutOfTime() ? $attempt->ends_at : now(),
+                'marks_awarded' => $awarded,
+                'marks_available' => $available,
+                'correct_count' => $counts['correct'],
+                'partly_correct_count' => $counts['partly_correct'],
+                'incorrect_count' => $counts['incorrect'],
+                'unanswered_count' => $counts['unanswered'],
+            ]);
+
+            return $attempt;
+        });
+    }
+
+    /** Mark papers whose time ran out with the page closed. */
+    public function submitExpired(): int
+    {
+        $expired = ExamAttempt::whereNull('submitted_at')->where('ends_at', '<=', now())->get();
+        $expired->each(fn (ExamAttempt $attempt) => $this->submit($attempt));
+
+        return $expired->count();
+    }
+}

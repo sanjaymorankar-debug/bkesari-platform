@@ -192,6 +192,8 @@ new #[Layout('layouts.app')] class extends Component
                         class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Courses</a>
                     <a href="{{ route('exams.manage', $school) }}" wire:navigate
                         class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Exams &amp; coaching</a>
+                    <a href="{{ route('competitive-exams.index') }}" wire:navigate
+                        class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Competitive exams</a>
                     <a href="{{ route('academic-records.index', $school) }}" wire:navigate
                         class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Academic records</a>
                     <a href="{{ route('improvement.show', $school) }}" wire:navigate
