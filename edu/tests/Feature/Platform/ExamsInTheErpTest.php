@@ -133,7 +133,7 @@ class ExamsInTheErpTest extends TestCase
 
         $this->maths->update(['name' => 'Drawing']);
         Volt::actingAs($this->mathsTeacher)->test('school-erp.topics', ['school' => $this->school])->assertDontSee('Fractions')
-            ->assertSee('There are no topics for Drawing in Std 8 yet')->assertSee('has topics for mathematics')
+            ->assertSee('There are no chapters for Drawing in Std 8 yet')->assertSee('has chapters for mathematics')
             ->call('complete', $this->topic->id)->assertHasErrors('topic');
     }
 

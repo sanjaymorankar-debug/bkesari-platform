@@ -369,7 +369,7 @@ class CompetitiveExamTest extends TestCase
         $this->actingAs($this->paperSetter());
 
         $this->get(route('dashboard'))->assertRedirect(route('competitive-exams.index'));
-        $this->get(route('competitive-exams.index'))->assertOk()->assertSee('Topics and short papers');
+        $this->get(route('competitive-exams.index'))->assertOk()->assertSee('Syllabus and short papers');
         $this->get(route('competitive-exams.index'))->assertDontSee('Safeguarding');
         $this->assertCount(0, auth()->user()->getAllPermissions());
         $this->get(route('safeguarding.queue'))->assertForbidden();

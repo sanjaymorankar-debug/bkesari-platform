@@ -36,6 +36,8 @@ new #[Layout('layouts.app')] class extends Component
     #[Url]
     public string $teaching = '';
 
+    public string $againNote = '';
+
     public string $flash = '';
 
     public function mount(School $school): void
@@ -82,9 +84,31 @@ new #[Layout('layouts.app')] class extends Component
             : "{$done->topic->name} is completed. There is no paper on it yet; the paper-setting team can see that a class is waiting.";
     }
 
+    private function doneTopic(int $id): ClassTopic
+    {
+        return ClassTopic::where('school_class_id', $this->chosen()?->school_class_id)->findOrFail($id);
+    }
+
+    public function planAgain(int $id, bool $again, ClassTopicService $topics): void
+    {
+        $this->validate(['againNote' => ['nullable', 'string', 'max:300']]);
+        $done = $this->doneTopic($id);
+        $topics->planAgain(Auth::user(), $done, $again, $this->againNote);
+        $this->reset('againNote');
+        $this->flash = $again ? "{$done->topic->name} is on your list to teach again." : "{$done->topic->name} is off your list.";
+    }
+
+    public function taughtAgain(int $id, ClassTopicService $topics): void
+    {
+        $done = $this->doneTopic($id);
+        $this->flash = $topics->taughtAgain(Auth::user(), $done)
+            ? "{$done->topic->name} is taught again, and the class has a new paper on it."
+            : "{$done->topic->name} is taught again. There is no other paper on it yet.";
+    }
+
     public function undo(int $id, ClassTopicService $topics): void
     {
-        $done = ClassTopic::where('school_class_id', $this->chosen()?->school_class_id)->findOrFail($id);
+        $done = $this->doneTopic($id);
         $topics->undo(Auth::user(), $done);
         $this->flash = $done->topic->name.' is open again.';
     }
@@ -99,6 +123,11 @@ new #[Layout('layouts.app')] class extends Component
 
         return [
             'teachings' => $all,
+            'plan' => $t === null ? [] : $topics->plan($t),
+            'progress' => $t === null ? null : $topics->progress($t),
+            'next' => $t === null ? null : $topics->next($t->schoolClass, $t->subject),
+            'inOrder' => $t !== null && $topics->inOrder($topics->syllabus($t->schoolClass, $t->subject)),
+            'today' => SchoolErpAccess::today(),
             'known' => $t === null ? collect() : ExamTopic::where('standard', ExamAccessService::standardFrom($t->schoolClass->name) ?? 0)->orderBy('subject')->distinct()->pluck('subject'),
             'chosen' => $t,
             'mine' => $t !== null && app(SchoolErpAccess::class)->teachesSubject(Auth::user(), $t->schoolClass, $t->school_subject_id),
@@ -114,8 +143,8 @@ new #[Layout('layouts.app')] class extends Component
 }; ?>
 
 <div>
-    <x-slot name="title">Topics completed</x-slot>
-    <x-slot name="header"><h2 class="font-semibold text-xl text-gray-800 leading-tight">Topics completed</h2></x-slot>
+    <x-slot name="title">Syllabus</x-slot>
+    <x-slot name="header"><h2 class="font-semibold text-xl text-gray-800 leading-tight">Syllabus</h2></x-slot>
 
     <div class="py-8 max-w-5xl mx-auto sm:px-6 lg:px-8 space-y-6">
         @if ($flash) <div role="status" aria-live="polite" class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 text-sm">{{ $flash }}</div> @endif
@@ -129,16 +158,50 @@ new #[Layout('layouts.app')] class extends Component
                 <select wire:model.live="teaching" id="teaching" class="w-full rounded border-gray-300 text-sm">
                     @foreach ($teachings as $t) <option value="{{ $t->id }}" @selected($t->id === $chosen->id)>{{ $t->schoolClass->label() }}, {{ $t->subject->name }}{{ $t->teacher_user_id === auth()->id() ? '' : ' ('.$t->teacher->name.')' }}</option> @endforeach
                 </select>
-                <p class="text-sm text-gray-600 mt-4">{{ $rows->whereNotNull('done')->count() }} of {{ $rows->count() }} topics completed.@if ($mine && $rows->isNotEmpty()) Mark a topic when you have finished teaching it: the class gets a short paper on it the same day.@endif</p>
-                <p class="text-sm mt-2"><a href="{{ route('school-erp.class-progress', ['class' => $chosen->school_class_id, 'teaching' => $chosen->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Class report by subject and student</a></p>
+                @if ($rows->isNotEmpty())
+                    <p class="text-sm text-gray-700 mt-4">{{ $progress['done'] }} of {{ $progress['total'] }} chapters completed{{ $plan ? ', '.$progress['expected'].' planned before today' : '' }}.@if ($progress['expected'] > $progress['done']) <strong class="text-amber-900">{{ $progress['expected'] - $progress['done'] }} behind the plan.</strong>@elseif ($plan && $progress['done'] > $progress['expected']) Ahead of the plan.@endif</p>
+                    @if ($mine && ! $inOrder) <p class="text-sm text-gray-600 mt-2">The paper-setting team has not confirmed the teaching order yet, so you can complete any chapter. The class gets a paper on it at once, and you get the report.</p> @endif
+                    <p class="text-sm mt-2"><a href="{{ route('school-erp.class-progress', ['class' => $chosen->school_class_id, 'teaching' => $chosen->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Report of every student in this subject</a></p>
+                @endif
             </div>
+
+            @if ($next)
+                <section class="bg-white rounded-lg shadow p-6" aria-labelledby="today-title">
+                    <h3 id="today-title" class="text-sm text-gray-600">{{ $mine ? 'Teach now' : 'Being taught now' }}</h3>
+                    <p class="text-2xl font-semibold text-gray-900">{{ $next->name }}</p>
+                    @isset ($plan[$next->id]) <p class="text-sm text-gray-600">Planned for {{ \Illuminate\Support\Carbon::parse($plan[$next->id]['from'])->format('j M') }}{{ $plan[$next->id]['to'] !== $plan[$next->id]['from'] ? ' to '.\Illuminate\Support\Carbon::parse($plan[$next->id]['to'])->format('j M') : '' }}.</p> @endisset
+                    @if ($mine)
+                        <p class="text-sm text-gray-600 mt-3 mb-3">When you have finished teaching it, mark it. Every student in the class gets a paper on it at once, and you get the report.</p>
+                        <x-erp-button type="button" wire:click="complete({{ $next->id }})" wire:loading.attr="disabled" aria-label="Mark {{ $next->name }} completed">This chapter is completed</x-erp-button>
+                    @endif
+                </section>
+            @endif
+
+            @php $again = $rows->filter(fn ($r) => $r['done']?->revisit); @endphp
+            @if ($again->isNotEmpty())
+                <section class="bg-white rounded-lg shadow p-6" aria-labelledby="again-title">
+                    <h3 id="again-title" class="font-semibold text-gray-900 mb-2">To teach again</h3>
+                    @foreach ($again as $r)
+                        <div wire:key="again-{{ $r['done']->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0 text-sm">
+                            <span class="text-gray-900"><strong>{{ $r['topic']->name }}</strong>@if ($r['done']->revisit_note)<br><span class="text-gray-600">{{ $r['done']->revisit_note }}</span>@endif</span>
+                            @if ($mine)
+                                <span class="flex items-center gap-4">
+                                    <x-erp-button type="button" quiet wire:click="taughtAgain({{ $r['done']->id }})" aria-label="{{ $r['topic']->name }} is taught again">Taught again</x-erp-button>
+                                    <button type="button" wire:click="planAgain({{ $r['done']->id }}, false)" aria-label="Take {{ $r['topic']->name }} off the list" class="text-red-600 hover:underline">Take off</button>
+                                </span>
+                            @endif
+                        </div>
+                    @endforeach
+                </section>
+            @endif
 
             <div class="bg-white rounded-lg shadow p-6">
                 @forelse ($rows as $r)
                     @php $d = $r['done']; $set = $d?->setting; @endphp
                     <div wire:key="topic-{{ $r['topic']->id }}" class="flex flex-wrap items-center justify-between gap-3 py-4 border-b last:border-0 text-sm">
                         <div>
-                            <h3 class="font-medium text-gray-900">{{ $r['topic']->name }}</h3>
+                            <h3 class="font-medium text-gray-900">{{ $loop->iteration }}. {{ $r['topic']->name }}</h3>
+                            @if (! $d && isset($plan[$r['topic']->id])) <p class="text-gray-600">Planned {{ \Illuminate\Support\Carbon::parse($plan[$r['topic']->id]['to'])->format('j M') }}@if ($plan[$r['topic']->id]['to'] < $today), <strong class="text-amber-900">late</strong>@endif</p> @endif
                             @if ($d)
                                 <p class="text-gray-600">Completed {{ $d->completed_on->format('j M') }}.
                                     @if (! $set) Waiting for a paper on it.
@@ -149,13 +212,14 @@ new #[Layout('layouts.app')] class extends Component
                             @endif
                         </div>
                         <span class="flex items-center gap-4">
+                            @if ($mine && ! $inOrder && ! $d) <x-erp-button type="button" quiet wire:click="complete({{ $r['topic']->id }})" wire:loading.attr="disabled" aria-label="Mark {{ $r['topic']->name }} completed">Completed</x-erp-button> @endif
                             @if ($set) <a href="{{ route('competitive-exams.class', [$set->competitive_exam_id, $set->school_class_id]) }}" wire:navigate aria-label="Report on {{ $r['topic']->name }}" class="text-indigo-600 hover:underline">Report</a> @endif
-                            @if ($mine && ! $d) <x-erp-button type="button" wire:click="complete({{ $r['topic']->id }})" wire:loading.attr="disabled" aria-label="Mark {{ $r['topic']->name }} completed">Mark completed</x-erp-button>
-                            @elseif ($mine && $r['sat'] === 0 && ! $set?->isClosed()) <button type="button" wire:click="undo({{ $d->id }})" wire:confirm="Open {{ $r['topic']->name }} again and take the paper away?" aria-label="Undo {{ $r['topic']->name }}" class="text-red-600 hover:underline">Undo</button> @endif
+                            @if ($mine && $d && ! $d->revisit && $r['sat'] > 0) <button type="button" wire:click="planAgain({{ $d->id }}, true)" aria-label="Teach {{ $r['topic']->name }} again" class="text-indigo-600 hover:underline">Teach again</button> @endif
+                            @if ($mine && $r['sat'] === 0 && $d && ! $set?->isClosed()) <button type="button" wire:click="undo({{ $d->id }})" wire:confirm="Open {{ $r['topic']->name }} again and take the paper away?" aria-label="Undo {{ $r['topic']->name }}" class="text-red-600 hover:underline">Undo</button> @endif
                         </span>
                     </div>
                 @empty
-                    <p class="text-sm text-gray-600">There are no topics for {{ $chosen->subject->name }} in Std {{ $chosen->schoolClass->name }} yet. The paper-setting team keeps the list{{ $known->isEmpty() ? '.' : ' and has topics for '.$known->join(', ', ' and ').'.' }}</p>
+                    <p class="text-sm text-gray-600">There are no chapters for {{ $chosen->subject->name }} in Std {{ $chosen->schoolClass->name }} yet. The paper-setting team keeps the list{{ $known->isEmpty() ? '.' : ' and has chapters for '.$known->join(', ', ' and ').'.' }}</p>
                 @endforelse
             </div>
         @endif
