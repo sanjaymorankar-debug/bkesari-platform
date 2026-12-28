@@ -109,6 +109,7 @@ class BasePathTest extends TestCase
         $url->assertOk();
 
         $this->assertStringStartsWith('https://dev.bkesari.com/edu/', route('login'));
+        $this->assertSame('https://dev.bkesari.com/edu/exam', route('competitive-exams.index'));
         $url->assertSee('https://dev.bkesari.com/edu/', false);
     }
 
