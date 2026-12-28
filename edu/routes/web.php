@@ -67,13 +67,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Competitive exams (Std 4 to 12). No role middleware: who may set, sit or
     // see a paper depends on the school and the child, and ExamAccessService
     // decides that inside each component.
-    Volt::route('competitive-exams', 'competitive-exams.index')->name('competitive-exams.index');
-    Volt::route('competitive-exams/analysis', 'competitive-exams.analysis')->name('competitive-exams.analysis');
-    Volt::route('competitive-exams/school', 'competitive-exams.school')->name('competitive-exams.school');
-    Volt::route('competitive-exams/{exam}/edit', 'competitive-exams.edit')->name('competitive-exams.edit');
-    Volt::route('competitive-exams/{exam}/take', 'competitive-exams.take')->name('competitive-exams.take');
-    Volt::route('competitive-exams/{exam}/results', 'competitive-exams.results')->name('competitive-exams.results');
-    Volt::route('exam-attempts/{attempt}', 'competitive-exams.result')->name('competitive-exams.result');
+    Volt::route('exam', 'competitive-exams.index')->name('competitive-exams.index');
+    Volt::route('exam/analysis', 'competitive-exams.analysis')->name('competitive-exams.analysis');
+    Volt::route('exam/school', 'competitive-exams.school')->name('competitive-exams.school');
+    Volt::route('exam/{exam}/edit', 'competitive-exams.edit')->name('competitive-exams.edit');
+    Volt::route('exam/{exam}/take', 'competitive-exams.take')->name('competitive-exams.take');
+    Volt::route('exam/{exam}/results', 'competitive-exams.results')->name('competitive-exams.results');
+    Volt::route('exam/attempts/{attempt}', 'competitive-exams.result')->name('competitive-exams.result');
 
     // Spec section 25. Anyone signed in may report a safeguarding concern —
     // the duty under POCSO section 19 falls on any person, so the reporting
