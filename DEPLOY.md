@@ -111,6 +111,7 @@ safe to re-run.
 | `RESEND_API_KEY` + `MAIL_FROM`, or `MAIL_WEBHOOK_URL` | alternatives to SMTP for the hub and TaskList, used only when `MAIL_HOST` is not set |
 | `TRUST_PROXY` | Express `trust proxy`. Default `loopback` (Hostinger's front end); set it to the front end's address if the visitor's IP shows as one address for everyone |
 | `ATIP_USER`, `ATIP_PASSWORD` | login for `/ATIP/` |
+| `ATIP_HUB_SECRET` | 32+ characters, the same value as in the live ATIP's settings: `/hub/atip` then signs full-access administrators in to it (D-054). Unset or shorter: off, `/hub/atip` goes to `/ATIP/`. Whoever holds it can sign in to ATIP. On the VPS set by `update-bkesari.sh atip` |
 | `ATIP_PUBLISH_TOKEN` | long random secret. Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Use a **different one per tier** (dev/test/production). |
 
 `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD` (and `DB_SSL=require` for TLS) still work
@@ -1102,6 +1103,12 @@ sudo bash /tmp/update-bkesari.sh rollback            # if needed: back to the co
 "<email>,<email>"`. It writes `HUB_OWNER_EMAILS` into `platform/.env`, copies GoKesari's Google
 OAuth client into it (GoKesari's settings are only read, and no secret is shown), keeps the old
 `.env` beside it and restarts the hub.
+
+**"Continue with bkesari.com" on ATIP's login** (D-054): `sudo bash /tmp/update-bkesari.sh atip
+"<email>=<ATIP username>,<email>=<ATIP username>"`. It makes a new `ATIP_HUB_SECRET`, writes it into
+`platform/.env` and ATIP's own settings file (with `ATIP_HUB_LOGINS`), shows no secret, and restarts
+the hub but never ATIP, which uses it from its next restart. Run it again after a `rollback`, which
+puts the older `platform/.env` back.
 
 **The bkesari ID's day-one linking** (Part 9), once, after the first switch to the bkesari ID
 release: `sudo bash /tmp/update-bkesari.sh link`, which is a dry run, then `... link --apply`.

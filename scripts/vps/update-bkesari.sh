@@ -23,6 +23,9 @@
 #   sudo bash update-bkesari.sh link --apply      ...and write it
 #   sudo bash update-bkesari.sh signin "<email>,<email>"   full-access admins, and Google sign-in with
 #                                                 GoKesari's OAuth client; shows no secret, restarts the hub
+#   sudo bash update-bkesari.sh atip "<email>=<ATIP username>,..."   "Continue with bkesari.com" on ATIP's
+#                                                 login: which ATIP account each admin email opens. Restarts the
+#                                                 hub, never ATIP (it reads the settings at its next restart)
 #   sudo bash update-bkesari.sh rollback          back to the copy before the last switch
 #
 # <commit> is a full 40-character commit of sanjaymorankar-debug/bkesari-platform.
@@ -208,6 +211,36 @@ signin)
   echo "The settings as they were: $backup"
   ;;
 
+atip)
+  # The same new secret into the hub's settings and ATIP's; never printed. ATIP itself is left alone:
+  # it restarts only at the quiet minutes its own deploy tool knows (ATIP-DEV docs/VPS_DEPLOY.md).
+  pairs=$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+  [[ "$pairs" =~ ^[a-z0-9._%+-]+@[a-z0-9.-]+=[a-z0-9._@-]+(,[a-z0-9._%+-]+@[a-z0-9.-]+=[a-z0-9._@-]+)*$ ]] \
+    || die 'say which ATIP account each email opens: atip "one@example.com=username1,two@example.com=username2"'
+  atip_svc=${BK_ATIP_SERVICE:-bkesari-atip}
+  aenv=${BK_ATIP_ENV:-}
+  if [ -z "$aenv" ]; then
+    while IFS= read -r f; do if [ -f "$f" ]; then aenv=$f; fi; done \
+      < <(svc show "$atip_svc" -p EnvironmentFiles --value 2>/dev/null | sed -E 's/ \(ignore_errors=.*//')
+  fi
+  [ -n "$aenv" ] && [ -f "$aenv" ] || die "$atip_svc names no settings file; nothing was changed. Run again with BK_ATIP_ENV=<ATIP's env file>"
+  [ "$(readlink -f "$aenv")" != "$(readlink -f "$LIVE/.env")" ] || die "$aenv is the hub's own settings file; nothing was changed"
+  key=$(openssl rand -hex 32); [ "${#key}" = 64 ] || die "could not make a secret; nothing was changed"
+  # put <file> <names to replace> : new lines on stdin; keeps owner, mode and a copy of the old file.
+  put() {
+    local t; t=$(mktemp "$(dirname "$1")/.env.XXXXXX")
+    cp -p "$1" "$1.before-atip-$(date +%Y%m%d-%H%M%S)"
+    { grep -vE "^(export )?($2)=" "$1" || true; cat; } > "$t"
+    chown --reference="$1" "$t"; chmod --reference="$1" "$t"; mv "$t" "$1"
+  }
+  printf 'ATIP_HUB_SECRET=%s\nATIP_HUB_LOGINS=%s\n' "$key" "$pairs" | put "$aenv" 'ATIP_HUB_SECRET|ATIP_HUB_LOGINS'
+  printf 'ATIP_HUB_SECRET=%s\n' "$key" | put "$LIVE/.env" 'ATIP_HUB_SECRET'
+  svc restart "$SERVICE"
+  echo "ATIP accounts opened from bkesari.com: $pairs"
+  echo "Written to $aenv and $LIVE/.env (the old files are kept beside them, *.before-atip-*)."
+  echo "The hub is restarted. ATIP is NOT: it starts using this at its next restart (python3 deploy/vps_deploy.py restart --authorize --wait)."
+  ;;
+
 rollback)
   prev=$(cat "$BASE/.previous-platform" 2>/dev/null || true)
   [ -n "$prev" ] && [ -d "$prev" ] || die "no previous copy recorded"
@@ -224,5 +257,5 @@ rollback)
   ;;
 
 *)
-  sed -n '2,26p' "$0"; exit 2 ;;
+  sed -n '2,29p' "$0"; exit 2 ;;
 esac

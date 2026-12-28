@@ -24,7 +24,7 @@ const createDb = require('../portal/db.js');
 const { createApp } = require('../portal/server.js');
 const { hashPassword } = require('../portal/builtin-admins.js');
 const { GOOGLE_JWKS, GOOGLE_TOKEN } = require('../portal/bkesari-id.js');
-const { verifyIdentityHeaders } = require('../portal/access.js');
+const { verifyIdentityHeaders, atipTicket } = require('../portal/access.js');
 const { skip, freshSchema } = require('./support/pg.js');
 const { Browser } = require('./support/browser.js');
 
@@ -39,7 +39,7 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
   let db, server, base, upstream;
   const saved = {};
   const KEYS = ['APP_ENV', 'HUB_ADMIN_EMAIL', 'HUB_ADMIN_PASSWORD', 'HUB_OWNER_EMAILS', 'HUB_ADMIN_NOTIFY_EMAILS', 'EDU_ORIGIN', 'LADWANI_ORIGIN',
-    'HUB_AUTH_SECRET', 'BUILTIN_ADMIN_PASSWORD_HASH', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'HUB_PROXY_SECRET', 'MOBILE_APP_SCHEMES'];
+    'HUB_AUTH_SECRET', 'BUILTIN_ADMIN_PASSWORD_HASH', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'HUB_PROXY_SECRET', 'MOBILE_APP_SCHEMES', 'ATIP_HUB_SECRET'];
   const outbox = [];
   const seen = []; // what the project upstream received
   let ladwaniState = null; // what LadWani says about its own verification
@@ -645,6 +645,40 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
       assert.equal((await b.fetch('GET', '/admin/api/state')).status, 401);
       assert.equal((await b.fetch('GET', '/admin/access', { headers: html })).status, 404);
     } finally { await db.run('UPDATE users SET email_verified = TRUE WHERE id = $1', [row.id]); }
+  });
+
+  test('ATIP: a full-access administrator is sent to it with a signed two-minute ticket; nobody else gets one', async () => {
+    const SECRET = 'test-only-hub-secret-0123456789abcdef';
+    // The same vector as ATIP-DEV tests/test_hub_login.py: the two sides sign the same bytes.
+    assert.equal(atipTicket(SECRET, { email: 'boss@example.com', next: '/atip/', now: 1800000000000, jti: 'vector-1' }), 'eyJlbWFpbCI6ImJvc3NAZXhhbXBsZS5jb20iLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDEyMCwianRpIjoidmVjdG9yLTEiLCJuZXh0IjoiL2F0aXAvIn0.UoXJySUc8tycqLtcEI3ISYmkkRfolt4fO3gdJVQnn9A');
+    const { b } = await googleUser(ADMIN);
+    process.env.ATIP_HUB_SECRET = '';
+    assert.equal((await b.fetch('GET', '/hub/atip', { headers: html })).location, '/ATIP/', 'off until the secret is set');
+    process.env.ATIP_HUB_SECRET = SECRET;
+    try {
+      assert.equal((await b.fetch('GET', '/hub/api/me')).json.projects.find((p) => p.key === 'atip').path, '/hub/atip');
+      const seenTickets = new Set();
+      for (const [q, next] of [['', '/atip/'], ['?next=%2Fatip%2Forders', '/atip/orders'], ['?next=https%3A%2F%2Fevil.example', '/atip/'], ['?next=%2Fedu%2F', '/atip/']]) {
+        const r = await b.fetch('GET', `/hub/atip${q}`, { headers: html });
+        const [, payload, sig] = /^\/atip\/api\/auth\/hub\?ticket=([\w-]+)\.([\w-]+)$/.exec(r.location);
+        assert.equal(sig, crypto.createHmac('sha256', SECRET).update(`atip-hub-v1\n${payload}`).digest('base64url'));
+        const c = JSON.parse(Buffer.from(payload, 'base64url'));
+        assert.deepEqual([c.email, c.next, c.exp - c.iat], [ADMIN, next, 120]);
+        assert.match(r.headers.get('cache-control'), /no-store/);
+        seenTickets.add(c.jti);
+      }
+      assert.equal(seenTickets.size, 4, 'each ticket is its own');
+      assert.equal((await new Browser(base).fetch('GET', '/hub/atip?next=%2Fatip%2Forders', { headers: html })).location, '/auth/sign-in?next=%2Fhub%2Fatip%3Fnext%3D%252Fatip%252Forders');
+      // A link on another site does not choose the ATIP page that then opens with ATIP's Strict cookie; ATIP's own login button does.
+      const callback = '/hub/atip?next=%2Fatip%2Fzerodha%2Fcallback%3Frequest_token%3Dabcdefgh';
+      const nextFrom = async (site) => JSON.parse(Buffer.from((await b.fetch('GET', callback, { headers: { ...html, 'sec-fetch-site': site } })).location.split('ticket=')[1].split('.')[0], 'base64url')).next;
+      assert.equal(await nextFrom('cross-site'), '/atip/');
+      assert.equal(await nextFrom('same-origin'), '/atip/zerodha/callback?request_token=abcdefgh');
+      assert.equal((await new Browser(base).fetch('GET', callback, { headers: { ...html, 'sec-fetch-site': 'cross-site' } })).location, '/auth/sign-in?next=%2Fhub%2Fatip');
+      assert.equal((await (await googleUser('plain@example.com')).b.fetch('GET', '/hub/atip', { headers: html })).status, 404);
+      await db.run('UPDATE users SET email_verified = FALSE WHERE email = $1', [ADMIN]);
+      try { assert.equal((await b.fetch('GET', '/hub/atip', { headers: html })).status, 404, 'an unconfirmed address opens nothing'); } finally { await db.run('UPDATE users SET email_verified = TRUE WHERE email = $1', [ADMIN]); }
+    } finally { delete process.env.ATIP_HUB_SECRET; }
   });
 
   test('the mobile app: Google in the system browser, a two-minute code back to the app, its own session in the WebView', async () => {

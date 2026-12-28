@@ -84,6 +84,17 @@ function verifyIdentityHeaders(secret, headers, project, now = Date.now()) {
   return { userId: Number(values.user), email: values.email, role: values.role, name: Buffer.from(values.name, 'base64url').toString('utf8'), project };
 }
 
+/**
+ * The ticket that signs a full-access administrator in to ATIP (ATIP-DEV, enterprise/hub_login.py):
+ * {email, iat, exp, jti, next} signed with ATIP_HUB_SECRET, two minutes, spent on first use there.
+ * ATIP decides which of its accounts, if any, the email opens; no role is sent.
+ */
+function atipTicket(secret, { email, next, now = Date.now(), jti = crypto.randomBytes(18).toString('base64url') }) {
+  const iat = Math.floor(now / 1000);
+  const payload = Buffer.from(JSON.stringify({ email, iat, exp: iat + 120, jti, next })).toString('base64url');
+  return `${payload}.${crypto.createHmac('sha256', secret).update(`atip-hub-v1\n${payload}`).digest('base64url')}`;
+}
+
 class AccessError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
@@ -97,6 +108,8 @@ class AccessError extends Error {
  */
 function createAccess({ db, id, env = process.env, notify = {}, log = console, pages, schoolAccounts = null, envName = () => 'prod' }) {
   const secret = () => String(env.HUB_PROXY_SECRET || '').trim();
+  // The live ATIP is an app of its own beside the hub (Caddy: /atip). Set: the hub signs its administrators in to it.
+  const atipSecret = () => { const s = String(env.ATIP_HUB_SECRET || '').trim(); return s.length >= 32 ? s : ''; };
   const adminNotify = () => [...new Set([...id.ownerEmails, ...String(env.HUB_ADMIN_NOTIFY_EMAILS || '').split(/[\s,]+/).map((e) => e.trim().toLowerCase()).filter(Boolean)])];
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -138,6 +151,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
     return list.map((p) => {
       const base = { key: p.key, name: p.name, path: p.path, visibility: p.visibility, roles: rolesOf(p), twoStep: Boolean(p.two_step) };
       if (p.visibility === 'open') return { ...base, state: 'open' };
+      if (p.key === 'atip' && atipSecret()) base.path = '/hub/atip';
       if (p.visibility === 'owner') return user && user.role === 'owner' ? { ...base, state: 'approved', role: topRole(p) } : { ...base, state: 'hidden' };
       if (!user) return { ...base, state: 'signin' };
       if (user.role === 'owner') return { ...base, state: 'approved', role: topRole(p), owner: true };
@@ -499,6 +513,22 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
       });
     }));
 
+    app.get('/hub/atip', wrap(async (req, res) => {
+      res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
+      if (!atipSecret()) return res.redirect(302, '/ATIP/');
+      // A link on another site opens ATIP's front page, not a page that site chose: ATIP's cookie is
+      // SameSite=Strict, and some of its pages act when opened (/atip/zerodha/callback stores a broker login).
+      const elsewhere = req.headers['sec-fetch-site'] === 'cross-site';
+      const user = await id.currentUser(req);
+      if (!user) return res.redirect(302, `/auth/sign-in?next=${encodeURIComponent(elsewhere ? '/hub/atip' : req.originalUrl)}`);
+      // Decided by role on this request; currentUser gives 'owner' only to a confirmed address (D-052).
+      if (user.role !== 'owner') return res.status(404).type('text/plain').send('Not found');
+      const next = elsewhere ? '/atip/' : id.safeNext(req.query.next, '/atip/');
+      await audit(user.email, 'atip-sign-in', `user:${user.email}`, '');
+      const ticket = atipTicket(atipSecret(), { email: user.email, next: /^\/atip(\/|$)/.test(next) ? next : '/atip/' });
+      return res.redirect(302, `/atip/api/auth/hub?ticket=${ticket}`);
+    }));
+
     app.get('/access/request', wrap(async (req, res) => {
       const user = await id.currentUser(req);
       if (!user) return res.redirect(302, `/auth/sign-in?next=${encodeURIComponent(req.originalUrl)}`);
@@ -718,4 +748,4 @@ ${users.map((u) => `<tr data-user="${Number(u.id)}"><td data-label="Person">${es
   };
 }
 
-module.exports = { createAccess, identityHeaders, verifyIdentityHeaders, identitySignature, ist, IDENTITY_HEADERS, DECLINE_COOLDOWN_HOURS, TILE_TO_PROJECT };
+module.exports = { createAccess, atipTicket, identityHeaders, verifyIdentityHeaders, identitySignature, ist, IDENTITY_HEADERS, DECLINE_COOLDOWN_HOURS, TILE_TO_PROJECT };

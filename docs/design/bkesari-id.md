@@ -77,6 +77,17 @@ finds its local user by `hub_user_id = X-Bkesari-User`, else by a **confirmed** 
 on it), else creates one; it applies the role from the header; it signs that local user in for this request
 (or its own session), and if its signed-in local user belongs to a different hub id, that session ends first.
 
+### ATIP (D-054)
+
+On the live server ATIP is an app of its own at `/atip` (Caddy), with its own accounts, so the gate above does not
+cover it. `GET /hub/atip?next=/atip/…` sends a full-access administrator to `/atip/api/auth/hub?ticket=<payload>.<sig>`:
+payload = base64url of JSON `{email, iat, exp, jti, next}` (two minutes), sig = base64url HMAC-SHA256, key
+`ATIP_HUB_SECRET`, over `atip-hub-v1\n<payload>`. ATIP spends each `jti` once and opens the account that
+`ATIP_HUB_LOGINS` names for the email, with its own status, MFA and role checks (ATIP-DEV `enterprise/hub_login.py`;
+both test suites hold the same signed example). Unset: `/hub/atip` goes to `/ATIP/`. `next` is kept only for a request that
+did not come from another site (`Sec-Fetch-Site: cross-site` gets `/atip/`): ATIP's cookie is `SameSite=Strict`, and
+`/atip/zerodha/callback` stores a broker login when it is opened.
+
 ## 4. Migration
 
 `node tools/link_accounts_to_hub.mjs` (dry run) / `--apply`: for each LadWani, Education and TaskList account
