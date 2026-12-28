@@ -49,6 +49,7 @@ final class HubIdentity
         'student' => 'student',
         'teacher' => 'teacher',
         'school_admin' => 'school_admin',
+        'paper_setter' => 'paper_setter',
         'admin' => 'system_admin',
     ];
 

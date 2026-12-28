@@ -23,7 +23,7 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 |---|---|---|
 | Sign-in, roles, bkesari account | Education | Already live with the shared account |
 | Complaints, appeals, safeguarding | Education | Anonymous by design, independent of the school |
-| Online competitive exams | Education | 200-question papers, server clock, automatic marking |
+| Online exams | Education, on the ERP's classes, teachers, students and guardians (see below) | 200-question papers, short topic papers, server clock, automatic marking |
 | School exams, marks rules, report cards | ERP, plus a class teacher's check | Teacher enters, class teacher compares names and marks, another person publishes, corrections keep history |
 | Guardian consent, data requests | Education | Per child and purpose, with retention rules |
 | Consent on paper | ERP | Education has none |
@@ -31,6 +31,21 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 | Fee dues, payments, receipts, refunds | ERP | Education only publishes fees, it does not collect them |
 | Health screenings and counselling | Education, plus the ERP's sick bay and family papers | Consent gate and access log are stricter |
 | Attendance, timetable, leave, notices, admissions, homework, certificates, library, bus, store, hostel, college | ERP | Education has none |
+
+## The exam module (owner's decision, 28 Dec 2026)
+
+- **A separate team writes every paper** (role `paper_setter`, given by the system admin or approved at the hub). Teachers and
+  school management write none, and someone who works at a school cannot, even with the role. The team sees no child's marks and
+  no school's name; it sees how many classes wait for a paper on a topic.
+- **The team keeps the topics** of each standard and subject (`exam_topics`) and short papers on them (5 to 20 questions).
+- **Every day:** the subject's teacher marks a topic completed (`class_topics`). The class gets a short paper on it at once, open to
+  the end of the next day. With no paper yet, the class gets one when the team publishes it, for up to 14 days.
+- **Full papers:** school management sets one for a class between two times. Until then the standard can practise with it.
+- **Reports go out by themselves** (`exams:finish`, every five minutes) once nobody in the class can still be writing: short papers to
+  the class's teachers, full papers also to management, students and guardians. Guardians get an email for full papers only.
+- **Teachers see every exam of the classes they teach**, and no other class, as for attendance. Results are also on the student's
+  school record. Lists are by roll number; nobody is ranked.
+- Students see the right answers after the last class of their school has closed.
 
 ## Releases
 

@@ -42,7 +42,7 @@ new #[Layout('layouts.app')] class extends Component
     private function authorizeSetter(): void
     {
         $access = app(ExamAccessService::class);
-        $schoolIds = $access->setterSchoolIds(Auth::user());
+        $schoolIds = $access->staffSchoolIds(Auth::user());
 
         // System admins manage papers but have no school, so no children's marks.
         abort_unless($schoolIds !== [] && ($this->exam->school_id === null || in_array($this->exam->school_id, $schoolIds, true)), 403,
@@ -62,7 +62,7 @@ new #[Layout('layouts.app')] class extends Component
 
     private function attempts(): Builder
     {
-        return app(ExamAccessService::class)->attemptsVisibleToSetter(Auth::user())
+        return app(ExamAccessService::class)->attemptsVisibleToStaff(Auth::user())
             ->where('exam_attempts.competitive_exam_id', $this->exam->id);
     }
 

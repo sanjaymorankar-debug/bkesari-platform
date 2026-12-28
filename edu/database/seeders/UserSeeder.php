@@ -74,6 +74,13 @@ class UserSeeder extends Seeder
         ]);
         $careerMentor->assignRole('career_mentor');
 
+        $paperSetter = User::factory()->create([
+            'name' => 'Paper Setting Team (Demo)',
+            'email' => 'papers@test.agtci.com',
+            'password' => Hash::make(self::DEMO_PASSWORD),
+        ]);
+        $paperSetter->assignRole('paper_setter');
+
         foreach (State::all() as $state) {
             $officer = User::factory()->create([
                 'name' => "State Officer - {$state->name} (Demo)",

@@ -44,7 +44,8 @@ new #[Layout('layouts.app')] class extends Component
             @forelse ($notifications as $notification)
                 <div class="p-4 flex justify-between items-start gap-4 {{ $notification->read_at ? '' : 'bg-indigo-50' }}">
                     <div>
-                        <p class="text-sm text-gray-800">{{ $notification->data['message'] ?? 'Notification' }}</p>
+                        @if (isset($notification->data['url'])) <p class="text-sm"><a href="{{ $notification->data['url'] }}" class="text-indigo-600 hover:underline">{{ $notification->data['message'] }}</a></p>
+                        @else <p class="text-sm text-gray-800">{{ $notification->data['message'] ?? 'Notification' }}</p> @endif
                         <p class="text-xs text-gray-400 mt-1">{{ $notification->created_at->diffForHumans() }}</p>
                     </div>
                     @unless ($notification->read_at)

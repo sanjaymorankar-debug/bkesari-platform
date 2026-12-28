@@ -9,10 +9,19 @@ use App\Models\StudentSchoolRelationship;
 use App\Models\User;
 use App\Services\ExamAttemptService;
 use App\Services\ExamPaperService;
+use Spatie\Permission\Models\Role;
 
 /** Small papers, and students who have sat them. Needs SetsUpPlatformData. */
 trait BuildsExamPapers
 {
+    /** Someone on the paper-setting team: works at no school. */
+    private function paperSetter(): User
+    {
+        Role::findOrCreate('paper_setter');
+
+        return User::factory()->create()->assignRole('paper_setter');
+    }
+
     /** @param list<array{bool, float|int}> $options */
     private function question(string $type, array $options, string $text = 'Pick', array $more = []): array
     {

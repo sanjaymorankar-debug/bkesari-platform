@@ -59,7 +59,7 @@ class ExamScreensTest extends TestCase
         $exam = $this->paper($school, status: 'draft');
         $question = $exam->questions()->first();
 
-        Volt::actingAs($this->makeVerifiedTeacher($school))->test('competitive-exams.edit', ['exam' => $exam])
+        Volt::actingAs($this->paperSetter())->test('competitive-exams.edit', ['exam' => $exam])
             ->call('editQuestion', $question->id)
             ->set('topic', '  Fractions ')->set('description', 'Two marks for a full answer.')
             ->call('saveQuestion')->assertHasNoErrors()
@@ -87,7 +87,7 @@ class ExamScreensTest extends TestCase
         $teacher = $this->makeVerifiedTeacher($school);
 
         $analysis = app(ExamAnalysisService::class);
-        $attempts = app(ExamAccessService::class)->attemptsVisibleToSetter($teacher)->where('competitive_exam_id', $exam->id);
+        $attempts = app(ExamAccessService::class)->attemptsVisibleToStaff($teacher)->where('competitive_exam_id', $exam->id);
         $ids = $exam->questions()->pluck('id')->all();
         $figures = $analysis->questions($exam, $attempts);
 
@@ -381,6 +381,7 @@ class ExamScreensTest extends TestCase
         $attempt = $this->submitted($student, $exam);
 
         $this->actingAs($student)->get('/exam')->assertOk();
+        $this->actingAs($student)->get('/exams')->assertRedirect(route('competitive-exams.index'));
         $this->actingAs($student)->get('/exam/attempts/'.$attempt->id)->assertOk();
         $admin = $this->makeSchoolAdmin($school);
         $this->actingAs($admin)->get('/exam/analysis')->assertOk();

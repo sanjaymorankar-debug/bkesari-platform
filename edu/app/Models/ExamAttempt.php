@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'class_grade', 'competitive_exam_id', 'student_user_id', 'started_at', 'ends_at', 'submitted_at',
+    'class_grade', 'school_class_id', 'competitive_exam_id', 'student_user_id', 'started_at', 'ends_at', 'submitted_at',
     'marks_awarded', 'marks_available', 'correct_count', 'partly_correct_count',
     'incorrect_count', 'unanswered_count',
 ])]

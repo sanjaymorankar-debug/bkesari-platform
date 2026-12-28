@@ -90,6 +90,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('schools/{school}/attendance', 'school-erp.attendance')->name('school-erp.attendance');
     Volt::route('schools/{school}/leave', 'school-erp.leave')->name('school-erp.leave');
     Volt::route('schools/{school}/students/{student}', 'school-erp.student')->name('school-erp.student');
+    Volt::route('schools/{school}/topics', 'school-erp.topics')->name('school-erp.topics');
     Volt::route('schools/{school}/school-exams', 'school-erp.exams')->name('school-erp.exams');
     Volt::route('school-exams/{exam}', 'school-erp.exam')->name('school-erp.exam');
     Volt::route('school-exam-papers/{paper}', 'school-erp.paper')->name('school-erp.paper');
@@ -99,11 +100,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // see a paper depends on the school and the child, and ExamAccessService
     // decides that inside each component.
     Volt::route('exam', 'competitive-exams.index')->name('competitive-exams.index');
+    Route::get('exams', fn () => redirect()->route('competitive-exams.index'))->name('competitive-exams.address');
     Volt::route('exam/analysis', 'competitive-exams.analysis')->name('competitive-exams.analysis');
     Volt::route('exam/school', 'competitive-exams.school')->name('competitive-exams.school');
+    Volt::route('exam/topics', 'competitive-exams.topics')->name('competitive-exams.topics');
+    Volt::route('exam/{exam}/schedule', 'competitive-exams.schedule')->name('competitive-exams.schedule');
     Volt::route('exam/{exam}/edit', 'competitive-exams.edit')->name('competitive-exams.edit');
     Volt::route('exam/{exam}/take', 'competitive-exams.take')->name('competitive-exams.take');
     Volt::route('exam/{exam}/results', 'competitive-exams.results')->name('competitive-exams.results');
+    Volt::route('exam/{exam}/class/{class}', 'competitive-exams.class')->name('competitive-exams.class');
     Volt::route('exam/attempts/{attempt}', 'competitive-exams.result')->name('competitive-exams.result');
 
     // Spec section 25. Anyone signed in may report a safeguarding concern —

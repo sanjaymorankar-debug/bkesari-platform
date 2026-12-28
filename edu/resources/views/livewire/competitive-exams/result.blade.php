@@ -2,6 +2,7 @@
 
 use App\Models\ExamAnswer;
 use App\Models\ExamAttempt;
+use App\Models\ExamClassSetting;
 use App\Models\ExamReportEmail;
 use App\Services\ConsentService;
 use App\Services\ExamAccessService;
@@ -74,11 +75,14 @@ new #[Layout('layouts.app')] class extends Component
         ['rows' => $rows, 'subjects' => $subjects] = $analysis->paper($this->attempt);
         $guardian = $this->isGuardian();
 
+        $heldUntil = app(ExamAccessService::class)->answersHeldUntil(Auth::user(), $this->attempt);
+        $rows = $heldUntil === null ? $rows : $rows->take(0);
         $shown = $this->filter === '' ? $rows : $rows->where('result', $this->filter);
         $page = $this->getPage();
 
         return [
             'subjects' => $subjects,
+            'heldUntil' => $heldUntil,
             'guardian' => $guardian,
             'canEmail' => $guardian && $reports->canEmail(Auth::user()),
             'emailedAt' => $guardian ? ExamReportEmail::where('exam_attempt_id', $this->attempt->id)
@@ -150,6 +154,12 @@ new #[Layout('layouts.app')] class extends Component
             </div>
         </div>
 
+        @if ($heldUntil)
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="font-semibold text-gray-900 mb-1">Every question</h3>
+                <p class="text-sm text-gray-600">Other students are still to write this paper. The questions and answers open here after {{ ExamClassSetting::at($heldUntil) }}.</p>
+            </div>
+        @else
         <div class="bg-white rounded-lg shadow p-6">
             <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h3 class="font-semibold text-gray-900">Every question</h3>
@@ -186,5 +196,6 @@ new #[Layout('layouts.app')] class extends Component
             @endforelse
             <div class="mt-4">{{ $rows->links() }}</div>
         </div>
+        @endif
     </div>
 </div>

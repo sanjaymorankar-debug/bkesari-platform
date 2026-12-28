@@ -55,7 +55,8 @@ new #[Layout('layouts.app')] class extends Component
     public function with(ExamAccessService $access, ExamAnalysisService $analysis): array
     {
         $schoolId = $this->schoolId();
-        $marked = $access->attemptsInSchools([$schoolId])->whereNotNull('submitted_at');
+        // Short papers have the topics page.
+        $marked = $access->attemptsInSchools([$schoolId])->whereNotNull('submitted_at')->whereHas('exam', fn ($q) => $q->where('kind', 'full'));
 
         $every = (clone $marked)->toBase()->get(['id', 'competitive_exam_id', 'student_user_id', 'class_grade', 'marks_awarded', 'marks_available']);
         $papers = CompetitiveExam::whereKey($every->pluck('competitive_exam_id')->unique()->all())

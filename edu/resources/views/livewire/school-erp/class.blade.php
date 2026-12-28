@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Concerns\ClearsOldErrors;
+use App\Models\ExamClassSetting;
 use App\Models\SchoolClass;
 use App\Services\SchoolClassService;
 use App\Services\SchoolErpAccess;
@@ -132,6 +133,7 @@ new #[Layout('layouts.app')] class extends Component
             'teachings' => $this->class->teachings()->with(['subject:id,name', 'teacher:id,name'])->get()->sortBy('subject.name'),
             'candidates' => $this->manages() ? $classes->withoutClass($this->class->school_id) : collect(),
             'teachers' => $this->manages() ? $classes->teachers($this->class->school_id) : collect(),
+            'online' => ExamClassSetting::where('school_class_id', $this->class->id)->whereHas('exam', fn ($q) => $q->where('kind', 'full'))->with('exam:id,title')->latest('opens_at')->limit(20)->get(),
             'subjects' => $this->class->school->subjects()->orderBy('name')->get(['id', 'name']),
         ];
     }
@@ -173,6 +175,12 @@ new #[Layout('layouts.app')] class extends Component
             @endif
         </div>
 
+        <div class="bg-white rounded-lg shadow p-6 space-y-2 text-sm">
+            <h3 class="font-semibold text-gray-900">Online exams</h3>
+            <p><a href="{{ route('school-erp.topics', ['school' => $class->school_id, 'class' => $class->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Topics completed and their short papers</a></p>
+            @foreach ($online as $set) <p wire:key="online-{{ $set->id }}"><a href="{{ route('competitive-exams.class', [$set->competitive_exam_id, $class->id]) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $set->exam->title }}</a> <span class="text-gray-600">{{ $set->when() }}</span></p> @endforeach
+        </div>
+
         @if ($manages)
             @if ($waitingSignIns > 0)
                 <div class="bg-white rounded-lg shadow p-6 space-y-3">
@@ -202,7 +210,7 @@ new #[Layout('layouts.app')] class extends Component
                 <x-erp-button>Add new student</x-erp-button>
             </form>
 
-            <form wire:submit="enrol class="bg-white rounded-lg shadow p-6 space-y-4">
+            <form wire:submit="enrol" class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h3 class="font-semibold text-gray-900">Add a student who has an account</h3>
                 <p class="text-sm text-gray-600">Only students the school has approved, and who are in no class now, are listed.</p>
                 <div class="grid sm:grid-cols-2 gap-4">
