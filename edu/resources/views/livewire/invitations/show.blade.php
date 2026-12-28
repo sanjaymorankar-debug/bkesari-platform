@@ -1,11 +1,13 @@
 <?php
 
+use App\Models\AuditLog;
 use App\Models\Invitation;
 use App\Models\ParentSchoolRelationship;
 use App\Models\StudentSchoolRelationship;
 use App\Models\TeacherSchoolRelationship;
 use App\Models\User;
 use App\Notifications\InvitationAccepted;
+use App\Services\EmailSignIn;
 use App\Support\BuiltinAdmins;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Auth;
@@ -45,9 +47,38 @@ new #[Layout('layouts.guest')] class extends Component
      */
     public function accept(): void
     {
+        // Still pending, and still there. `mount()` runs once; the page can
+        // have been open since before the school revoked the invitation, or
+        // since an earlier click already used it, and Livewire re-hydrates
+        // the model without re-running `mount()`. Without this the school's
+        // revocation does not hold — the invitee's open page still mints
+        // `verified` standing — and a second click writes the acceptance a
+        // second time. Checked before the account is made, so a guest on a
+        // revoked invitation gets no account either.
+        abort_unless(
+            isset($this->invitation) && $this->invitation->status === 'pending',
+            403,
+            'This invitation is no longer valid — it has already been used or the school revoked it. Ask the school to send a new one.'
+        );
+
         if (Auth::check()) {
-            abort_unless(Auth::user()->email === $this->invitation->email, 403, 'This invitation was sent to a different email address. Log out and use that account, or ask the school to resend it to yours.');
+            // citext: the address the school typed and the address on the
+            // account are the same identity when they differ only in case
+            // (PostgreSQL compares them that way, and `EmailSignIn` signs
+            // people in that way), so comparing the raw strings would strand
+            // a genuine invitee whose account spells it differently.
+            abort_unless(
+                EmailSignIn::normalize((string) Auth::user()->email) === EmailSignIn::normalize((string) $this->invitation->email),
+                403,
+                'This invitation was sent to a different email address. Log out and use that account, or ask the school to resend it to yours.'
+            );
             $user = Auth::user();
+        } elseif (User::where('email', $this->invitation->email)->exists()) {
+            // The address already has an account; making a second one is what
+            // the unique index refuses. Its owner signs in and accepts there.
+            $this->addError('email', 'This address already has an account. Log in with it, then open this link again.');
+
+            return;
         } else {
             $validated = $this->validate([
                 'name' => ['required', 'string', 'max:255'],
@@ -63,11 +94,35 @@ new #[Layout('layouts.guest')] class extends Component
             Auth::login($user);
         }
 
+        // The invite is the vetting, so acceptance mints a `verified`
+        // relationship with no approval step — which means accepting your
+        // own invite is a self-grant, and the one the approval queue exists
+        // to prevent. Refused here rather than only at `sendInvite`, because
+        // this is where the standing is created: an invite made any other
+        // way (an older one, a seeder, a future API) cannot slip past.
+        abort_if(
+            $this->invitation->invited_by_user_id === $user->id,
+            403,
+            'You cannot accept an invitation you sent yourself. Another member of staff has to decide your own link to this school.'
+        );
+
+        // An invitation vets the person, not a child they named in a request of
+        // their own: any student's email can be typed there, and a verified link
+        // opens that child's records. So a request still waiting is decided in
+        // the queue, which names the child, and a rejected claim is not revived.
+        if ($this->invitation->role === 'parent') {
+            $claims = ParentSchoolRelationship::where('user_id', $user->id)
+                ->where('school_id', $this->invitation->school_id)->whereNotNull('student_user_id');
+
+            abort_if((clone $claims)->where('status', 'pending')->exists(), 403, 'You have already asked to link a child at this school. The school has to approve that request.');
+            $claims->where('status', 'rejected')->update(['student_user_id' => null]);
+        }
+
         if (! $user->hasRole($this->invitation->role)) {
             $user->assignRole($this->invitation->role);
         }
 
-        match ($this->invitation->role) {
+        $relationship = match ($this->invitation->role) {
             'parent' => ParentSchoolRelationship::updateOrCreate(
                 ['user_id' => $user->id, 'school_id' => $this->invitation->school_id],
                 ['status' => 'verified', 'verified_at' => now()]
@@ -82,10 +137,23 @@ new #[Layout('layouts.guest')] class extends Component
             ),
         };
 
+        // The decision was the inviter's. Without this, a link a colleague had
+        // rejected earlier would still name them as the one who decided it.
+        $relationship->recordDecision('verified', $this->invitation->invitedBy);
+
         $this->invitation->update([
             'status' => 'accepted',
             'accepted_by_user_id' => $user->id,
             'accepted_at' => now(),
+        ]);
+
+        // The invite itself is the vetting for these relationships (they are
+        // created already verified), so the acceptance is the decision point
+        // worth recording.
+        AuditLog::record('invitation.accepted', $user->id, $this->invitation, [
+            'school_id' => $this->invitation->school_id,
+            'role' => $this->invitation->role,
+            'invited_by_user_id' => $this->invitation->invited_by_user_id,
         ]);
 
         $this->invitation->invitedBy?->notify(new InvitationAccepted($this->invitation, $user));
@@ -116,7 +184,7 @@ new #[Layout('layouts.guest')] class extends Component
             </p>
 
             @auth
-                @if (Auth::user()->email !== $invitation->email)
+                @if (EmailSignIn::normalize((string) Auth::user()->email) !== EmailSignIn::normalize((string) $invitation->email))
                     <p class="text-sm text-red-600 mt-4">
                         This invitation was sent to {{ $invitation->email }}, but you're logged in as
                         {{ Auth::user()->email }}. Log out and use the invited account to accept.
@@ -129,6 +197,7 @@ new #[Layout('layouts.guest')] class extends Component
                     <div>
                         <x-input-label value="Email" />
                         <x-text-input :value="$invitation->email" class="mt-1 w-full bg-gray-100" disabled />
+                        <x-input-error :messages="$errors->get('email')" class="mt-2" />
                     </div>
                     <div>
                         <x-input-label for="name" value="Your name" />

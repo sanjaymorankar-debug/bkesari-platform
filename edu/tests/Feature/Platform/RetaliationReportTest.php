@@ -2,16 +2,18 @@
 
 namespace Tests\Feature\Platform;
 
+use App\Models\AuditLog;
 use App\Models\RetaliationReport;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Volt\Volt;
+use Tests\Feature\Platform\Concerns\AssertsAnonymityInvariants;
 use Tests\Feature\Platform\Concerns\SetsUpPlatformData;
 use Tests\TestCase;
 
 class RetaliationReportTest extends TestCase
 {
-    use RefreshDatabase, SetsUpPlatformData;
+    use AssertsAnonymityInvariants, RefreshDatabase, SetsUpPlatformData;
 
     public function test_verified_parent_can_submit_retaliation_report(): void
     {
@@ -58,6 +60,36 @@ class RetaliationReportTest extends TestCase
             ->call('updateStatus');
 
         $this->assertSame('under_review', $report->fresh()->status);
+    }
+
+    /** The two-hats rule of appeals and complaints: the reporter reads their report, and a colleague reviews it. */
+    public function test_a_reporter_who_is_also_an_officer_cannot_review_their_own_report(): void
+    {
+        $school = $this->makeSchool();
+        $both = $this->makeVerifiedParent($school);
+        $both->assignRole('system_admin');
+
+        Volt::actingAs($both)->test('retaliation.create')
+            ->set('schoolId', (string) $school->id)
+            ->set('category', 'threats')
+            ->set('description', 'A staff member made threatening remarks after I raised a complaint.')
+            ->call('submit');
+        $report = RetaliationReport::firstOrFail();
+
+        Volt::actingAs($both)->test('retaliation.show', ['retaliationReport' => $report])
+            ->assertOk()->assertDontSee('Update Status')
+            ->set('newStatus', 'closed')->call('updateStatus')->assertForbidden();
+        $this->assertSame('submitted', $report->fresh()->status);
+
+        $officer = $this->makeDistrictOfficer($school);
+        Volt::actingAs($officer)->test('retaliation.show', ['retaliationReport' => $report->fresh()])
+            ->set('newStatus', 'closed')->call('updateStatus');
+
+        $this->assertSame('closed', $report->fresh()->status);
+        $row = AuditLog::where('action', 'retaliation_report.status_updated')->sole();
+        $this->assertSame($officer->id, $row->user_id);
+        $this->assertSame('closed', $row->metadata['status']);
+        $this->assertNoRowNamesASubmitterBesideTheirOwnAnonymousRecord();
     }
 
     public function test_district_officer_outside_jurisdiction_cannot_view_report(): void

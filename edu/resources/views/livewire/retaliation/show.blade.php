@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\AnonymousIdentity;
+use App\Models\AuditLog;
 use App\Models\OfficerJurisdiction;
 use App\Models\RetaliationReport;
 use Illuminate\Support\Facades\Auth;
@@ -14,16 +15,25 @@ new #[Layout('layouts.app')] class extends Component
 
     public function mount(RetaliationReport $retaliationReport): void
     {
-        $user = Auth::user();
-        $owns = AnonymousIdentity::where('user_id', $user->id)->where('anonymous_ref', $retaliationReport->anonymous_ref)->exists();
-
-        abort_unless($owns || $this->canReview($retaliationReport), 403);
+        abort_unless($this->ownsReport($retaliationReport) || $this->canReview($retaliationReport), 403);
 
         $this->retaliationReport = $retaliationReport->load(['school', 'complaint']);
     }
 
+    private function ownsReport(RetaliationReport $report): bool
+    {
+        return AnonymousIdentity::where('user_id', Auth::id())->where('anonymous_ref', $report->anonymous_ref)->exists();
+    }
+
     private function canReview(RetaliationReport $report): bool
     {
+        // Not your own report, even with the jurisdiction for it: the same
+        // rule as an appeal. The update is logged against the reviewer, which
+        // would name the reporter beside their own report.
+        if ($this->ownsReport($report)) {
+            return false;
+        }
+
         $user = Auth::user();
 
         if ($user->hasRole('district_officer')) {
@@ -51,6 +61,12 @@ new #[Layout('layouts.app')] class extends Component
         ]);
 
         $this->retaliationReport->refresh();
+
+        AuditLog::record('retaliation_report.status_updated', Auth::id(), $this->retaliationReport, [
+            'status' => $this->newStatus,
+            'school_id' => $this->retaliationReport->school_id,
+        ]);
+
         $this->newStatus = '';
     }
 
