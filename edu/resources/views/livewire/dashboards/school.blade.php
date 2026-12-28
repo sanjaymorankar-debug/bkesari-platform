@@ -311,13 +311,15 @@ new #[Layout('layouts.app')] class extends Component
                         ['facilities.manage', 'Facilities', 'What the school offers, next to what families report.', 'school'],
                         ['courses.manage', 'Courses', 'The courses families can rate this year.', 'book'],
                         ['exams.manage', 'Exams & coaching', 'External exams and coaching, with what they cost.', 'clock'],
+                        ['competitive-exams.index', 'Competitive exams', 'Write papers, set the marks for each option, and see results.', 'check'],
+                        ['competitive-exams.school', 'Exam results', 'Every paper, class, topic and student in the school.', 'grid'],
                         ['academic-records.index', 'Academic records', 'Results that feed teachers’ private index.', 'grid'],
                         ['improvement.show', 'Improvement over time', 'How the school compares with its own past years.', 'repeat'],
                     ] as [$route, $title, $text, $icon])
                         <li class="k-card edu-tile">
                             <span class="k-picon k-picon--sm"><x-k-icon :name="$icon" /></span>
                             <div class="min-w-0">
-                                <a href="{{ route($route, $school) }}" wire:navigate class="edu-stretch edu-tile__title">{{ __($title) }}</a>
+                                <a href="{{ route($route, str_starts_with($route, 'competitive-exams.') ? [] : $school) }}" wire:navigate class="edu-stretch edu-tile__title">{{ __($title) }}</a>
                                 <p>{{ __($text) }}</p>
                             </div>
                             <x-k-icon name="arrow-right" class="edu-tile__arrow" />

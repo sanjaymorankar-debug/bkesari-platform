@@ -60,7 +60,7 @@ class SafeguardingService
         // holds, and with none of the controls IdentityResolutionService
         // imposes on reversing a ref. Refusing the conflicted access, rather
         // than dropping the actor's id, keeps every official act named
-        // (CR-22); and POCSO section 19 is the reason this workflow separates
+        // (EDU-CR-25); and POCSO section 19 is the reason this workflow separates
         // reporting from handling in the first place, so the person who
         // reported is the last person who should handle it.
         if ($this->isReporter($user, $report)) {

@@ -26,7 +26,7 @@ edu-tester agent".
 | Education's own sign-in, the hub's signed identity, the shell's endpoints, languages | `edu/config/session.php`, `edu/routes/auth.php`, `edu/app/Livewire/Forms/LoginForm.php`, `edu/app/Services/{EmailSignIn,MobileSignIn}.php`, `edu/app/Support/{SignInCodes,BuiltinAdmins,HubIdentity}.php`, `edu/app/Rules/NotReservedEmail.php`, `edu/app/Mail/SignInCodeMail.php`, `edu/config/mail.php`, `edu/app/Http/Controllers/{ShellController,Auth/SignOutController}.php`, `edu/app/Http/Middleware/{SetLocale,HubIdentitySignIn}.php`, `edu/lang/*.json` | Laravel |
 | Serving under `/edu/`, and whose forwarded address counts | `edu/app/Providers/AppServiceProvider.php`, `edu/app/Routing/BasePathRedirector.php`, `edu/bootstrap/app.php`, `edu/app/Http/Middleware/TrustHubProxy.php`, `edu/config/services.php` (`hub`) | Laravel |
 | Database settings for Neon | `edu/config/database.php`, `edu/app/Database/PostgresConnector.php`, `edu/app/Providers/DatabaseServiceProvider.php` | Laravel, pdo_pgsql |
-| Schema and demo data | `edu/database/migrations/` (71), `edu/database/seeders/` | Laravel migrations, PostgreSQL 16 |
+| Schema and demo data | `edu/database/migrations/` (73), `edu/database/seeders/` | Laravel migrations, PostgreSQL 16 |
 | Hand-run SQL | `database/edu/01`–`04_*.sql`, `edu/database/sql/*.sql` | PostgreSQL |
 | PHPUnit suite | `edu/tests/Unit`, `edu/tests/Feature` (`edu/phpunit.xml`) | PHPUnit 12 |
 | Smoke and check scripts | `edu/tests/smoke/` | bash, Python 3, Node + Playwright |
@@ -177,7 +177,7 @@ Run in order, from `edu/`. Each row's command is literal; the "passes when" colu
 | 6 | S2 | `php artisan test --testsuite=Unit` | all pass |
 | 7 | S3a | `php artisan test` (SQLite, in memory) | all pass; exactly the 5 skips section 5 names (`vendor/bin/phpunit --display-skipped` lists them) |
 | 8 | S3a | `DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=bk_edu_test DB_USERNAME=bk_edu DB_PASSWORD=$BK_EDU_PASS php artisan test` | all pass, **0 skipped** |
-| 9 | S3b | `DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_test" php artisan migrate:fresh --seed --force`, then `psql "$PG:5432/bk_edu_test" -Atc "select (select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'), (select count(*) from migrations), (select count(*) from users), (select count(*) from schools), (select count(*) from complaints), (select extname from pg_extension where extname='citext')"` | exit 0; `74\|71\|289\|20\|100\|citext` |
+| 9 | S3b | `DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_test" php artisan migrate:fresh --seed --force`, then `psql "$PG:5432/bk_edu_test" -Atc "select (select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'), (select count(*) from migrations), (select count(*) from users), (select count(*) from schools), (select count(*) from complaints), (select extname from pg_extension where extname='citext')"` | exit 0; `80\|73\|289\|20\|100\|citext` |
 | 10 | S3c | the SQL load, below | every file exit 0; `compare_schema.py` prints `schemas match` (it refuses a dump with no `CREATE TABLE`, so a failed `pg_dump` cannot pass); re-running 02 and 03 exits 0; `migrate --pretend` says `Nothing to migrate` |
 | 11 | S3d | the incremental scripts, below | every file exit 0; `compare_schema.py` prints `schemas match` |
 | 12 | S4 | `npm ci && rm -rf /tmp/edu-build && npx vite build --outDir /tmp/edu-build --emptyOutDir && diff -r /tmp/edu-build public/build` | `diff` prints nothing: the committed build is exactly what the sources produce |
@@ -216,12 +216,13 @@ that stopped at migration 40):
 ```bash
 psql -d postgres -c 'DROP DATABASE IF EXISTS bk_edu_sql' -c 'CREATE DATABASE bk_edu_sql OWNER bk_edu'   # as a superuser
 export DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_sql"
-php artisan migrate --force && php artisan migrate:rollback --step=31 --force   # 40 migrations left (71 - 31)
+php artisan migrate --force && php artisan migrate:rollback --step=33 --force   # 40 migrations left (73 - 33)
 # --step is (total migrations - 40): bump it with every migration added, or the first script
 # below hits a table the extra migration already created.
 for f in 2026_09_02_student_growth_career_modules 2026_09_03_school_core_udise_fees_facilities \
          2026_09_03_safeguarding_exams_health 2026_09_03_benchmark_references \
-         2026_09_03_courses_and_ratings 2026_09_03_replies_and_data_rights; do
+         2026_09_03_courses_and_ratings 2026_09_03_replies_and_data_rights \
+         2026_12_27_competitive_exams 2026_12_28_exam_topics_and_report_emails; do
   psql "$PG:5432/bk_edu_sql?sslmode=require" -q -v ON_ERROR_STOP=1 -1 -f database/sql/$f.sql > /dev/null || echo "FAIL $f"
 done
 php artisan migrate --force                     # runs only the migrations after the scripts (6: citext,
@@ -294,7 +295,7 @@ or script error from the hub's origin.
 |---|---|---|
 | no tracked secrets | `git ls-files edu database/edu \| grep -E '(^\|/)\.env($\|\.)\|\.pem$\|\.key$\|id_rsa'` and `git grep -nIE 'AKIA[0-9A-Z]{16}\|-----BEGIN [A-Z ]*PRIVATE KEY\|ghp_[A-Za-z0-9]{30}\|npg_[A-Za-z0-9]{8,}' -- edu database/edu` | only `edu/.env.example`, with no value after `DB_PASSWORD=`, `DB_URL=`, `DB_URL_UNPOOLED=`, `APP_KEY=`; the grep prints nothing |
 | the suite refuses a hosted database | `DB_URL_UNPOOLED='postgresql://x:y@ep-example.ap-southeast-1.aws.neon.invalid/bk_edu' php artisan test --filter=ExampleTest` and `DB_CONNECTION=pgsql DB_HOST=ep-example.ap-southeast-1.aws.neon.invalid php artisan test --filter=ExampleTest` | both stop with `Refusing to run tests: the [pgsql_unpooled]` / `[pgsql] connection's host [...] is not a local database server`, before any connection (`tests/TestCase.php`) |
-| every protected page refuses a guest | with S5's servers up: `python3 tests/smoke/guest_routes.py /tmp/edu-routes.json http://127.0.0.1:3105/edu` | `0 not sent to .../edu/login` (56 routes at baseline) |
+| every protected page refuses a guest | with S5's servers up: `python3 tests/smoke/guest_routes.py /tmp/edu-routes.json http://127.0.0.1:3105/edu` | `0 not sent to .../edu/login` (56 routes at the 2026-10-24 baseline, 62 with competitive exams, 64 since their analysis screens) |
 | nothing private served | `http.sh`'s last block (S5) | all PASS |
 | PHP dependencies | `composer audit` | report-only: list each advisory in the report with whether this app reaches it (`No security vulnerability advisories found.` at baseline, Laravel 13.38.0) |
 | JS build dependencies | `npm audit` and `npm audit --omit=dev` | report-only; `--omit=dev` must find 0 (nothing from npm is shipped but the built files) |
@@ -349,7 +350,9 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-20 | No score, rank or label column in the growth or benchmark tables; a school cannot verify itself, and a teacher cannot rate themselves (a teacher who is also a verified parent at their own school satisfies the shared-school check) | `NoLabelingRulesTest`, `BenchmarkHonestyTest`, `UdiseVerificationTest`, `ClaimedVsExperiencedTest`, `TeacherEffectivenessTest::test_a_teacher_who_is_also_a_parent_cannot_rate_themselves` |
 | EDU-CR-21 | Education's own accounts: the session cookie is `edu_sid`, on the path of `APP_URL`, Secure with https, HttpOnly, SameSite=Lax; nothing the hub forwards signs anyone in but its signed identity headers (EDU-CR-22); five wrong passwords lock sign-in for 15 minutes, counted per account and per real client address: a forwarded address (`X-Forwarded-For`, and the forwarded scheme) is believed only from a request carrying the hub's `HUB_PROXY_SECRET` (D-038, `App\Http\Middleware\TrustHubProxy`), which sends the one address it worked out, never a chain a client sent; with no secret configured every proxy is trusted as before and the log says so once a day; a sign-in code, by email or (only where SMS is set up) by text, is hashed, single-use, expires in 10 minutes, dies after 5 wrong tries, is rate-limited, goes to no unknown address, still leaves two-factor to pass, and is shown on screen only on `APP_ENV` `local` or `dev` with nothing set up to deliver it (never on test or production); the first emailed code makes an account nobody had confirmed the inbox owner's (D-035): the email is confirmed, the old password replaced, and every earlier session and open two-factor challenge ends, as after a password reset, including a sign-in that checked the old password a moment before (a session ends at its next request once the account's password has changed); the built-in administrators (D-036) sign in only with their username and the password whose bcrypt hash is `BUILTIN_ADMIN_PASSWORD_BCRYPT`, as system admin, counted 5 per name and address and 50 per name from every address per 15 minutes, their `@builtin.bkesari.com` domain refused wherever an address is typed, however it is typed (a dotted capital I or a Kelvin sign included, which PostgreSQL's citext lowercases to it: `BuiltinAdmins::isReservedEmail()` and `EmailSignIn::normalize()` lowercase as citext does), and a row made on it before is taken over (password, sessions, two-factor and roles its maker set); all of these hold for requests sent together | `OwnAccountTest`, `EmailSignInTest`, `MobileSignInTest`, `AttemptsTest`, `PasswordResetTest`, `BuiltinAdminTest`, `ReservedEmailTest`, `TrustHubProxyTest`, `BasePathTest::test_the_session_cookie_is_sent_only_under_the_prefix_and_only_over_https`; `http.sh` cookie and `shell/me` lines; `browser.cjs` step 2 |
 | EDU-CR-22 | The hub's signed identity (D-039, `docs/design/bkesari-id.md` section 3; `App\Http\Middleware\HubIdentitySignIn`, `App\Support\HubIdentity`): the `X-Bkesari-*` headers sign someone in only when `HUB_PROXY_SECRET` is set, the base64url HMAC-SHA256 over `bkesari-id-v1\n<project>\n<user>\n<email>\n<role>\n<name>\n<ts>` matches (timing-safe), the project is `edu` and the time is less than 60 seconds away either way; anything else (a wrong or missing header, another project, 60 seconds old or ahead, a blank secret) is ignored completely and Education's own sign-in works as before; the headers never reach the app. A valid identity signs in the account with that `hub_user_id`, else the one with that email **only if the email is confirmed** (storing the hub id), else a new confirmed account with a password nobody knows; an unconfirmed account holding the email is never adopted and nothing is made (D-035), nor is an account linked to another hub user; another person's session ends first; a session already this hub user's is not signed in again. The hub's role is the Education role (parent, student, teacher, school_admin; admin is system_admin); when it changes, the role the hub gave (`users.hub_role`) goes and the new one comes, and a role given inside Education stays; the built-in administrators' reserved addresses reach their own row as system_admin (D-036) and no other reserved address signs in; two-factor does not hold up a hub sign-in; it runs after the session starts and before `auth` and `guest`, and under `/edu` every URL keeps the prefix | `HubIdentitySignInTest` (29 tests, mutation-tested: the time limit, the project, a blank secret, the signature, the confirmed-email rule, ending another's session, removing only the hub's role, keeping Education's role, removing the headers, the priority-list entry, and clearing a half-finished two-factor sign-in each fail it), `HandRunSchemaTest::test_the_hand_run_schema_has_the_hub_role_column`; S3c (the `hub_role` column) |
-| EDU-CR-23 | Every official decision is logged against the person who took it, and cannot be forged by mass assignment; no audit row ever names a *submitter* (or their IP) alongside their complaint or feedback — staff and officers acting officially are named | `AuditLoggingTest` (14 tests, mutation-tested — including a dual-role actor, the case the blanket invariant test was blind to); `NotificationsTest::test_rejecting_a_relationship_notifies_nobody` |
+| EDU-CR-23 | Competitive exams: marks add up option by option and never go below 0 for a question; the exam page never shows which options are correct; one sitting on the server's clock; a child's marks reach only the child, their guardian and their school's setters; topic and class figures cover only the viewer's own school; a report card is emailed once, only to a verified guardian's confirmed address | `CompetitiveExamTest`, `ExamScreensTest`, `StarterExamPaperTest` |
+| EDU-CR-24 | A browser cannot call the methods a page is rendered with (`with`, `rendering`, `rendered`), so it is only ever sent what the page shows | `BrowserCallsTest`, `ExamScreensTest` |
+| EDU-CR-25 | Every official decision is logged against the person who took it, and cannot be forged by mass assignment; no audit row ever names a *submitter* (or their IP) alongside their complaint or feedback — staff and officers acting officially are named | `ExamVerifiedStandingTest` (the same standing guards exam marks); `AuditLoggingTest` (14 tests, mutation-tested — including a dual-role actor, the case the blanket invariant test was blind to); `NotificationsTest::test_rejecting_a_relationship_notifies_nobody` |
 
 ### R3 — change-area map
 
@@ -611,6 +614,17 @@ does not report `pdo_pgsql` to `extension_loaded()`, and all 11 of its tests pas
 `01_edu_schema.sql` loads (74 tables, 71 migrations). S3b, S3d, S4, S5, S6 and S7 were **not** run, so the
 table above stays the floor, with 625 tests, until `edu-tester` measures the rest.
 
+**Competitive exams (2026-12-27)**, merged with `dev` on 2026-12-28, added 1 migration, 5 tables,
+5 routes and 71 tests, and the five exam screens (2026-12-28) added
+1 migration, 1 table, 2 routes and 19 tests, and the
+block on browser calls to render methods 5 more, so the floors are now 678 tests, 80 tables,
+71 migrations, 88 routes and 64 guest routes. The tables above are left as measured.
+
+**Privacy merge with competitive exams, 2026-12-28**: 722 tests (`ExamVerifiedStandingTest` adds 2), 80 tables,
+73 migrations. Run on the same macOS setup as the merge above: S3a SQLite 716 passed, 6 skipped; S3a PostgreSQL
+720 passed, 1 skipped, 1 failed, the failure and the extra skips being that PHP build's `pdo_pgsql` check again.
+S3c's schema comparison and S3d match (6,055 lines, 73 CHECKs). S3b's demo seed, S4, S5, S6 and S7 were **not** run.
+
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
 `bootstrap/providers.php`, `database/seeders/FacilitySeeder.php`,
@@ -684,7 +698,7 @@ Written to `.claude/test-runs/<UTC yyyymmdd-hhmmss>-edu-tester.md` and copied to
 | ID | Result | Evidence |
 |---|---|---|
 | EDU-CR-01 | PASS | <test name, or the smoke line> |
-| ... all 22 ... |
+| ... all 23 ... |
 
 ## Defects
 

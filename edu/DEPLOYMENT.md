@@ -246,6 +246,10 @@ Under D-039 a person signs in once at bkesari.com (Google first, the emailed cod
 
 Register this via `crontab -e` over SSH (Hostinger's shared-hosting `disable_functions` doesn't block `crontab` itself, only the process-spawning PHP functions listed below). Confirm it's registered with `crontab -l`. If it can't be confirmed working, the platform still functions correctly without it: the National/Researcher dashboards compute-and-save a snapshot on the spot if none exists, and the National/State dashboards both have a manual "Recalculate now" button.
 
+## Scheduled exam marking and report cards
+
+The same cron entry runs `exams:finish` every five minutes. It marks papers whose time ran out with the page closed, and emails report cards to guardians that were not sent when the student submitted. Without cron, a finished paper is still marked and emailed when the student submits, but an abandoned one waits until its student, a parent or a teacher opens the exam pages, and its report card is not emailed. It runs inside the scheduler's own process because this host's PHP has no `proc_open` (below). To run it by hand: `php artisan exams:finish`.
+
 ## Known Hostinger PHP restrictions
 
 This account's PHP has `disable_functions` including `proc_open`, `symlink`, `link`, `exec`, `shell_exec`. Consequences:

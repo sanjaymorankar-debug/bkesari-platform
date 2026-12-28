@@ -9,3 +9,6 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('analytics:recalculate')->hourly();
+// Inside this process, not as a command of its own: the live host's PHP has no
+// proc_open (DEPLOYMENT.md), so a scheduled command could not start there.
+Schedule::call(fn () => Artisan::call('exams:finish'))->name('exams:finish')->everyFiveMinutes()->withoutOverlapping(10);
