@@ -387,4 +387,19 @@ class ExamScreensTest extends TestCase
         $this->actingAs($admin)->get('/exam/school')->assertOk();
         $this->actingAs($admin)->get('/exam/'.$exam->id.'/results')->assertOk();
     }
+
+    /** PostgreSQL refuses to compare these with a number, which was an error page. */
+    public function test_an_exam_address_without_a_usable_number_is_not_found(): void
+    {
+        $this->actingAs($this->makeSchoolAdmin($this->makeSchool()));
+
+        foreach (['abc', '1x', '-1', '99999999999999999999'] as $id) {
+            foreach (["/exam/{$id}/edit", "/exam/{$id}/take", "/exam/{$id}/results", "/exam/attempts/{$id}"] as $path) {
+                $this->assertSame(404, $this->get($path)->status(), $path);
+            }
+        }
+
+        $this->get('/exam/attempts/edit')->assertNotFound();
+        $this->get('/exam/999999999999999999/results')->assertNotFound();
+    }
 }
