@@ -2,7 +2,7 @@
 -- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, users.mobile 2026-11-03;
 -- verification attribution columns added 2026-11-04; users.hub_role 2026-11-17; competitive exams
 -- 2026-12-27, exam topics and report cards, and the
--- school ERP 2026-12-28) from the 79 migrations in
+-- school ERP 2026-12-28) from the 80 migrations in
 -- edu/database/migrations, run with
 -- `php artisan migrate` on PostgreSQL 16 and dumped with `pg_dump --schema-only --no-owner
 -- --no-privileges`. It is therefore exactly what the app's own migrations create on
@@ -6335,7 +6335,9 @@ CREATE TABLE public.class_topics (
     completed_by_user_id bigint,
     exam_class_setting_id bigint,
     created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
+    updated_at timestamp(0) without time zone,
+    revisit boolean DEFAULT false NOT NULL,
+    revisit_note character varying(300)
 );
 
 CREATE SEQUENCE public.class_topics_id_seq
@@ -6374,7 +6376,9 @@ CREATE TABLE public.exam_topics (
     subject character varying(60) NOT NULL,
     name character varying(80) NOT NULL,
     created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
+    updated_at timestamp(0) without time zone,
+    "position" smallint DEFAULT '0'::smallint NOT NULL,
+    days smallint DEFAULT '1'::smallint NOT NULL
 );
 
 CREATE SEQUENCE public.exam_topics_id_seq
@@ -6593,5 +6597,6 @@ INSERT INTO public.migrations VALUES
 	(76, '2026_12_28_220000_create_school_erp_office_tables', 1),
 	(77, '2026_12_28_230000_add_class_teacher_check_to_school_exams', 1),
 	(78, '2026_12_28_240000_set_exam_papers_for_school_classes', 1),
-	(79, '2026_12_28_250000_add_rating_choices_and_complaint_levels', 1) ON CONFLICT DO NOTHING;
-SELECT pg_catalog.setval('public.migrations_id_seq', 79, true);
+	(79, '2026_12_28_250000_add_rating_choices_and_complaint_levels', 1),
+	(80, '2026_12_28_260000_add_syllabus_order_and_teach_again', 1) ON CONFLICT DO NOTHING;
+SELECT pg_catalog.setval('public.migrations_id_seq', 80, true);

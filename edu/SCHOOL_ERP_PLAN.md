@@ -40,6 +40,11 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 - **The team keeps the topics** of each standard and subject (`exam_topics`) and short papers on them (5 to 20 questions).
 - **Every day:** the subject's teacher marks a topic completed (`class_topics`). The class gets a short paper on it at once, open to
   the end of the next day. With no paper yet, the class gets one when the team publishes it, for up to 14 days.
+- **The syllabus has an order.** The team sets the order of the chapters and the lessons each needs (`exam_topics.position`, `days`).
+  A teacher completes them in that order only. The planned dates come from the timetable, working days and holidays, from the day the
+  teacher got the subject, and the page says how many chapters the class is behind.
+- **Teach again:** a completed chapter can go on the teacher's list, with a note (`class_topics.revisit`). "Taught again" gives the
+  class another short paper it has not had; the last paper counts in the reports.
 - **Full papers:** school management sets one for a class between two times. Until then the standard can practise with it.
 - **Reports go out by themselves** (`exams:finish`, every five minutes) once nobody in the class can still be writing: short papers to
   the class's teachers, full papers also to management, students and guardians. Guardians get each report card by email.

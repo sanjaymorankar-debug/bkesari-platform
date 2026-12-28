@@ -127,7 +127,7 @@ final class Menu
         ]), ['Teaching' => self::keep([
             $at('Timetable', 'school-erp.timetable', 'calendar'),
             $at('Student leave', 'school-erp.leave', 'pending'),
-            $at('Topics completed', 'school-erp.topics', 'check'),
+            $at('Syllabus', 'school-erp.topics', 'route'),
             self::item('Exam reports', 'competitive-exams.index', [], 'book', ['competitive-exams.*']),
             self::item('What students and parents say', 'feedback.mine', [], 'heart'),
             self::item('Find a school', 'schools.index', [], 'search', ['schools.*', 'improvement.show']),
@@ -163,7 +163,7 @@ final class Menu
             ],
             'Teaching' => [
                 $at('Timetable', 'school-erp.timetable', 'calendar'),
-                $at('Topics completed', 'school-erp.topics', 'check'),
+                $at('Syllabus', 'school-erp.topics', 'route'),
                 self::item('Competitive exams', 'competitive-exams.index', [], 'book', ['competitive-exams.index', 'competitive-exams.schedule', 'competitive-exams.class', 'competitive-exams.analysis', 'competitive-exams.results', 'competitive-exams.result']),
                 self::item('Online exam results', 'competitive-exams.school', [], 'grid'),
                 $at('Academic records', 'academic-records.index', 'atip'),

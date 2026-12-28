@@ -241,7 +241,7 @@ new #[Layout('layouts.app')] class extends Component
     <div class="py-8 max-w-5xl mx-auto sm:px-6 lg:px-8 space-y-6">
         <div class="flex flex-wrap gap-6 text-sm">
             <a href="{{ route('competitive-exams.index') }}" wire:navigate class="text-indigo-600 hover:underline">All papers</a>
-            <a href="{{ route('competitive-exams.topics', ['standard' => $exam->standard]) }}" wire:navigate class="text-indigo-600 hover:underline">Topics and short papers</a>
+            <a href="{{ route('competitive-exams.topics', ['standard' => $exam->standard]) }}" wire:navigate class="text-indigo-600 hover:underline">Syllabus and short papers</a>
         </div>
 
         @if ($flash)
