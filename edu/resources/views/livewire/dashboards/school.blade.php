@@ -246,7 +246,7 @@ new #[Layout('layouts.app')] class extends Component
             'resolved' => $complaints->whereIn('status', ['resolved', 'closed'])->count(),
         ];
 
-        $pendingParents = $school ? ParentSchoolRelationship::where('school_id', $school->id)->where('status', 'pending')->with('user:id,name')->get() : collect();
+        $pendingParents = $school ? ParentSchoolRelationship::where('school_id', $school->id)->where('status', 'pending')->with(['user:id,name', 'student:id,name'])->get() : collect();
         $pendingStudents = $school ? StudentSchoolRelationship::where('school_id', $school->id)->where('status', 'pending')->with('user:id,name')->get() : collect();
         $pendingTeachers = $school ? TeacherSchoolRelationship::where('school_id', $school->id)->where('status', 'pending')->with('user:id,name')->get() : collect();
 
@@ -390,6 +390,10 @@ new #[Layout('layouts.app')] class extends Component
                                             {{ __($label) }}
                                             @if ($kind === 'student' && $rel->class_grade)
                                                 &middot; {{ __('Class :grade', ['grade' => $rel->class_grade]) }}
+                                            @endif
+                                            {{-- Approving opens this child's records to them, so say which child. --}}
+                                            @if ($kind === 'parent' && $rel->student)
+                                                &middot; {{ __('Child: :name', ['name' => $rel->student->name]) }}
                                             @endif
                                         </p>
                                     </div>

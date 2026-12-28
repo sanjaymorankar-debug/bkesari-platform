@@ -7,6 +7,7 @@ use App\Models\Invitation;
 use App\Models\ParentSchoolRelationship;
 use App\Models\StudentSchoolRelationship;
 use App\Models\User;
+use App\Services\ConsentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Volt\Volt;
 use Tests\Feature\Platform\Concerns\SetsUpPlatformData;
@@ -332,7 +333,10 @@ class ParentChildAndInvitationTest extends TestCase
             'status' => 'pending',
         ]);
 
+        // The page has to offer it too, not only the method behind it.
         Volt::actingAs($parent)->test('invitations.show', ['token' => $invitation->token])
+            ->assertSeeHtml('wire:click="accept"')
+            ->assertDontSee('This invitation was sent to')
             ->call('accept');
 
         $this->assertDatabaseHas('parent_school_relationships', [
@@ -341,6 +345,119 @@ class ParentChildAndInvitationTest extends TestCase
             'status' => 'verified',
         ]);
         $this->assertSame('accepted', $invitation->fresh()->status);
+    }
+
+    public function test_a_guest_whose_address_already_has_an_account_is_told_to_log_in(): void
+    {
+        $school = $this->makeSchool();
+        $existing = User::factory()->create(['email' => 'already@example.com']);
+        $invitation = Invitation::create([
+            'school_id' => $school->id, 'invited_by_user_id' => $this->makeSchoolAdmin($school)->id,
+            'email' => $existing->email, 'role' => 'parent', 'token' => Invitation::generateToken(), 'status' => 'pending',
+        ]);
+
+        Volt::test('invitations.show', ['token' => $invitation->token])
+            ->set('name', 'Somebody Else')
+            ->set('password', 'Password123!')->set('password_confirmation', 'Password123!')
+            ->call('accept')
+            ->assertHasErrors('email')->assertSee('This address already has an account.');
+
+        $this->assertGuest();
+        $this->assertSame('pending', $invitation->fresh()->status);
+        $this->assertSame(0, ParentSchoolRelationship::count());
+    }
+
+    /** `decided_by` must not keep naming the colleague who rejected a link the school later opened by inviting. */
+    public function test_an_accepted_invitation_is_the_inviters_decision(): void
+    {
+        $school = $this->makeSchool();
+        $rejecter = $this->makeSchoolAdmin($school);
+        $inviter = $this->makeSchoolAdmin($school);
+        $parent = User::factory()->create();
+        $link = ParentSchoolRelationship::create(['user_id' => $parent->id, 'school_id' => $school->id, 'status' => 'pending']);
+        Volt::actingAs($rejecter)->test('dashboards.school')->call('rejectParent', $link->id);
+        $this->assertSame($rejecter->id, $link->fresh()->decided_by_user_id);
+
+        $invitation = Invitation::create([
+            'school_id' => $school->id, 'invited_by_user_id' => $inviter->id,
+            'email' => $parent->email, 'role' => 'parent', 'token' => Invitation::generateToken(), 'status' => 'pending',
+        ]);
+        Volt::actingAs($parent)->test('invitations.show', ['token' => $invitation->token])->call('accept');
+
+        $this->assertSame('verified', $link->fresh()->status);
+        $this->assertSame($inviter->id, $link->fresh()->decided_by_user_id);
+    }
+
+    /** Any student's email can be claimed as "my child", and a verified link opens that child's records. */
+    public function test_an_invitation_never_verifies_a_child_claim_the_school_has_not_approved(): void
+    {
+        $school = $this->makeSchool();
+        $admin = $this->makeSchoolAdmin($school);
+        $child = $this->makeVerifiedStudent($school);
+
+        foreach (['pending', 'rejected', 'verified'] as $status) {
+            $parent = User::factory()->create();
+            $link = ParentSchoolRelationship::create([
+                'user_id' => $parent->id, 'school_id' => $school->id, 'student_user_id' => $child->id, 'status' => $status,
+            ]);
+            $invitation = Invitation::create([
+                'school_id' => $school->id, 'invited_by_user_id' => $admin->id,
+                'email' => $parent->email, 'role' => 'parent', 'token' => Invitation::generateToken(), 'status' => 'pending',
+            ]);
+            $page = Volt::actingAs($parent)->test('invitations.show', ['token' => $invitation->token]);
+            $status === 'pending'
+                ? $page->assertSee('You have already asked to link a child')->assertDontSeeHtml('wire:click="accept"')
+                : $page->assertDontSee('You have already asked to link a child')->assertSeeHtml('wire:click="accept"');
+            $page->call('accept');
+
+            $guardian = app(ConsentService::class)->isVerifiedGuardian($parent, $child->id);
+            $this->assertSame($status === 'verified', $guardian, $status);
+
+            if ($status === 'pending') {
+                $page->assertOk()->assertSee('You have already asked to link a child')->assertDontSee("You're in!");
+                $this->assertSame('pending', $invitation->fresh()->status);
+                $this->assertSame('pending', $link->fresh()->status);
+                // The school approves it in the queue, and the claim is kept.
+                Volt::actingAs($admin)->test('dashboards.school')->call('approveParent', $link->id);
+                $this->assertTrue(app(ConsentService::class)->isVerifiedGuardian($parent, $child->id));
+            } else {
+                $this->assertSame('verified', $link->fresh()->status);
+            }
+        }
+    }
+
+    public function test_a_child_request_made_while_the_invitation_page_is_open_still_holds_it_back(): void
+    {
+        $school = $this->makeSchool();
+        $parent = User::factory()->create();
+        $invitation = Invitation::create([
+            'school_id' => $school->id, 'invited_by_user_id' => $this->makeSchoolAdmin($school)->id,
+            'email' => $parent->email, 'role' => 'parent', 'token' => Invitation::generateToken(), 'status' => 'pending',
+        ]);
+        $page = Volt::actingAs($parent)->test('invitations.show', ['token' => $invitation->token])
+            ->assertSeeHtml('wire:click="accept"');
+
+        $link = ParentSchoolRelationship::create([
+            'user_id' => $parent->id, 'school_id' => $school->id,
+            'student_user_id' => $this->makeVerifiedStudent($school)->id, 'status' => 'pending',
+        ]);
+
+        $page->call('accept')->assertOk()->assertSee('You have already asked to link a child')->assertDontSee("You're in!");
+        $this->assertSame('pending', $link->fresh()->status);
+        $this->assertSame('pending', $invitation->fresh()->status);
+    }
+
+    public function test_the_approval_queue_names_the_child_a_parent_claims(): void
+    {
+        $school = $this->makeSchool();
+        $child = $this->makeVerifiedStudent($school);
+        $child->update(['name' => 'Claimed Child']);
+        ParentSchoolRelationship::create([
+            'user_id' => User::factory()->create()->id, 'school_id' => $school->id,
+            'student_user_id' => $child->id, 'status' => 'pending',
+        ]);
+
+        Volt::actingAs($this->makeSchoolAdmin($school))->test('dashboards.school')->assertSee('Child: Claimed Child');
     }
 
     public function test_school_admin_can_revoke_pending_invitation(): void

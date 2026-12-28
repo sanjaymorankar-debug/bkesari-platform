@@ -36,7 +36,7 @@ Every **official decision** goes into `audit_logs` named against the person who
 took it: an officer verifying a school (`school.recognition_verified`), a School
 Admin approving or rejecting a parent/student/teacher link
 (`relationship.approved` / `relationship.rejected`), answering or proposing a
-resolution on a complaint, deciding an appeal, entering an academic record,
+resolution on a complaint, deciding an appeal, moving a retaliation report's status, entering an academic record,
 sending or revoking an invitation, and enabling or disabling 2FA. The officer
 and school-side verification decisions are also stamped on the record itself
 (`schools.recognition_verified_by_user_id`, `*_school_relationships.decided_by_user_id`),
@@ -75,8 +75,8 @@ one person can hold two hats: a clerk or teacher whose own child attends the
 school they work at is both staff and a verified parent, and an officer can be
 a parent in their own jurisdiction. They may file a complaint, but they may not
 then act on it officially — `ComplaintPolicy::respond()` and `::review()` refuse
-a complaint the actor submitted, and the appeal screen's `canReview()` refuses
-an appeal they filed. Without those, `complaint_responses.responder_user_id`,
+a complaint the actor submitted, and the appeal and retaliation screens' `canReview()`
+refuses an appeal or a report they filed. Without those, `complaint_responses.responder_user_id`,
 `appeals.reviewed_by_user_id`, an `identity_access_logs` row from
 `revealIdentity`, and an `audit_logs` row carrying the actor's **IP** would each
 have named the submitter beside their own complaint, in tables the school and
@@ -148,10 +148,10 @@ given, and `canView()` has no owner branch by design.
 
 The rule is stated once as a set of queries in
 `tests/Feature/Platform/Concerns/AssertsAnonymityInvariants.php`: **no row may
-name a user beside an anonymous record that same user submitted**, over all ten
+name a user beside an anonymous record that same user submitted**, over all eleven
 relations that could carry such a link (complaint responses, the complaint
-timeline, identity access, appeals, `audit_logs` for complaints and for
-appeals, the three safeguarding columns and the safeguarding trail). Asserting
+timeline, identity access, appeals, `audit_logs` for complaints,
+appeals and retaliation reports, the three safeguarding columns and the safeguarding trail). Asserting
 it as a query rather than per action is deliberate — the per-action tests only
 cover the writers that exist today, and
 `AnonymizationTest::test_the_submitter_link_invariant_detects_a_leak_in_every_relation_it_covers`

@@ -4,7 +4,7 @@
 php artisan test
 ```
 
-779 tests (PHPUnit via Laravel's test runner). With no extra configuration this runs against in-memory SQLite (`phpunit.xml`), so it needs no database server; 5 PostgreSQL-specific tests are skipped there. [`TEST_SPEC.md`](TEST_SPEC.md) is the full test specification: every check, in order, with the counts measured for it.
+786 tests (PHPUnit via Laravel's test runner). With no extra configuration this runs against in-memory SQLite (`phpunit.xml`), so it needs no database server; 5 PostgreSQL-specific tests are skipped there. [`TEST_SPEC.md`](TEST_SPEC.md) is the full test specification: every check, in order, with the counts measured for it.
 
 ### Against PostgreSQL (what CI runs)
 
@@ -16,7 +16,7 @@ DB_DATABASE=bk_edu_test DB_USERNAME=bk_edu DB_PASSWORD=... \
 php artisan test
 ```
 
-All 678 pass on PostgreSQL 16. Tests use `RefreshDatabase`, which drops and recreates every table in that database — never point it at a database you care about. CI (the `edu` job in the repository root's `.github/workflows/ci.yml`) runs exactly this against a PostgreSQL 16 service container, then once more through PgBouncer in transaction mode with TLS as a role that is not a superuser (below), followed by a `migrate:fresh --seed` run of every migration and seeder.
+All 730 pass on PostgreSQL 16. Tests use `RefreshDatabase`, which drops and recreates every table in that database — never point it at a database you care about. CI (the `edu` job in the repository root's `.github/workflows/ci.yml`) runs exactly this against a PostgreSQL 16 service container, then once more through PgBouncer in transaction mode with TLS as a role that is not a superuser (below), followed by a `migrate:fresh --seed` run of every migration and seeder.
 
 ### Through a pooler, the way Neon serves it
 
@@ -65,7 +65,10 @@ Before the fix in `config/database.php` this failed 391 of 392 tests: the migrat
   relationship and one audit row, and an invitation whose inviter was deleted (the column is NOT NULL, ON DELETE
   CASCADE, so the row goes with them) refuses cleanly instead of failing on an unset property. An invitee whose
   account spells the address in a different case than the school typed can still accept it, as citext and
-  `EmailSignIn` treat the two as one identity
+  `EmailSignIn` treat the two as one identity, and the page offers them the button; a guest whose address already has
+  an account is told to log in rather than getting an error page; the accepted link names the inviter as its decider;
+  and the approval queue names the child a parent claims, which an
+  invitation never verifies by itself
 - **Timeline anonymity** (`tests/Feature/Platform/AnonymizationTest.php`): a submitter's resolution confirmation
   leaves no actor on `complaint_status_history` while the school's own transition still names the staff member;
   `recordStatusChange()` drops a submitter id even when a caller passes one explicitly, and keeps a staff id; and
@@ -75,7 +78,7 @@ Before the fix in `config/database.php` this failed 391 of 392 tests: the migrat
   audit, identity-access or appeal row names them beside it, while another member of staff can still answer it; a
   `builtin:` account holding `system_admin` (which carries every permission, and passes the final role branch of all
   three gates) is refused on every one of those paths and on the safeguarding case it reported, which is what fixes
-  the order of the checks; and the whole rule is asserted as a **query over all ten relations** that could carry such
+  the order of the checks; and the whole rule is asserted as a **query over all eleven relations** that could carry such
   a link (`Concerns/AssertsAnonymityInvariants`), with a test that plants a leak in each one to prove the joins bite
 - **Audit logging** (`tests/Feature/Platform/AuditLoggingTest.php`): verifying a school records the officer on the
   school row and in `audit_logs`, and an out-of-jurisdiction officer verifies and logs nothing; approving a parent

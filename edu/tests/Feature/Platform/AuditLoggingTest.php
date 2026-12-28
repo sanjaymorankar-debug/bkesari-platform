@@ -336,7 +336,7 @@ class AuditLoggingTest extends TestCase
 
         $this->assertNoAuditRowLinksASubmitterToTheirOwnComplaint();
 
-        // `audit_logs` is one of ten relations that can carry this link; the
+        // `audit_logs` is one of the relations that can carry this link; the
         // rest (responses, the timeline, appeals, identity access and the
         // safeguarding columns) are held by the same invariant.
         $this->assertNoRowNamesASubmitterBesideTheirOwnAnonymousRecord();

@@ -40,6 +40,25 @@ new #[Layout('layouts.guest')] class extends Component
         $this->invitation = $invitation->load('school');
     }
 
+    public function with(): array
+    {
+        return ['childRequestWaiting' => ! $this->invalid && $this->childRequestWaiting(Auth::user())];
+    }
+
+    /**
+     * An invitation vets the person, not a child they named in a request of
+     * their own: any student's email can be typed there, and a verified link
+     * opens that child's records. So a request still waiting is decided in the
+     * school's queue, which names the child, before the invitation can be used.
+     */
+    private function childRequestWaiting(?User $user): bool
+    {
+        return $user !== null && $this->invitation->role === 'parent'
+            && ParentSchoolRelationship::where('user_id', $user->id)
+                ->where('school_id', $this->invitation->school_id)
+                ->where('status', 'pending')->whereNotNull('student_user_id')->exists();
+    }
+
     /**
      * A school-initiated invite is pre-trusted — the relationship is
      * created 'verified' immediately on acceptance, no separate School
@@ -73,6 +92,12 @@ new #[Layout('layouts.guest')] class extends Component
                 'This invitation was sent to a different email address. Log out and use that account, or ask the school to resend it to yours.'
             );
             $user = Auth::user();
+        } elseif (User::where('email', $this->invitation->email)->exists()) {
+            // The address already has an account; making a second one is what
+            // the unique index refuses. Its owner signs in and accepts there.
+            $this->addError('email', 'This address already has an account. Log in with it, then open this link again.');
+
+            return;
         } else {
             $validated = $this->validate([
                 'name' => ['required', 'string', 'max:255'],
@@ -100,11 +125,24 @@ new #[Layout('layouts.guest')] class extends Component
             'You cannot accept an invitation you sent yourself. Another member of staff has to decide your own link to this school.'
         );
 
+        // The request may have been made since the page was opened. Nothing is
+        // accepted, and the page now shows the reason in place of the button.
+        if ($this->childRequestWaiting($user)) {
+            return;
+        }
+
+        // For the same reason, a child claim the school rejected is not revived.
+        if ($this->invitation->role === 'parent') {
+            ParentSchoolRelationship::where('user_id', $user->id)
+                ->where('school_id', $this->invitation->school_id)
+                ->where('status', 'rejected')->update(['student_user_id' => null]);
+        }
+
         if (! $user->hasRole($this->invitation->role)) {
             $user->assignRole($this->invitation->role);
         }
 
-        match ($this->invitation->role) {
+        $relationship = match ($this->invitation->role) {
             // An invitation for a named child links that child, beside any brother or sister.
             'parent' => ParentSchoolRelationship::updateOrCreate(
                 ['user_id' => $user->id, 'school_id' => $this->invitation->school_id,
@@ -120,6 +158,10 @@ new #[Layout('layouts.guest')] class extends Component
                 ['status' => 'verified', 'verified_at' => now()]
             ),
         };
+
+        // The decision was the inviter's. Without this, a link a colleague had
+        // rejected earlier would still name them as the one who decided it.
+        $relationship->recordDecision('verified', $this->invitation->invitedBy);
 
         $this->invitation->update([
             'status' => 'accepted',
@@ -164,11 +206,17 @@ new #[Layout('layouts.guest')] class extends Component
             </p>
 
             @auth
-                @if (Auth::user()->email !== $invitation->email)
+                @if (EmailSignIn::normalize((string) Auth::user()->email) !== EmailSignIn::normalize((string) $invitation->email))
                     <p class="text-sm text-red-600 mt-4">
                         This invitation was sent to {{ $invitation->email }}, but you're logged in as
                         {{ Auth::user()->email }}. Log out and use the invited account to accept.
                     </p>
+                @elseif ($childRequestWaiting)
+                    <p role="status" class="text-sm text-gray-700 mt-4">
+                        You have already asked to link a child at this school. The school has to decide that
+                        request first. If it is approved, you don't need this invitation.
+                    </p>
+                    <a href="{{ route('dashboard') }}" wire:navigate class="inline-block mt-6 text-indigo-600 text-sm hover:underline">Go to Dashboard</a>
                 @else
                     <x-primary-button class="mt-6" wire:click="accept">Accept Invitation</x-primary-button>
                 @endif
@@ -177,6 +225,7 @@ new #[Layout('layouts.guest')] class extends Component
                     <div>
                         <x-input-label value="Email" />
                         <x-text-input :value="$invitation->email" class="mt-1 w-full bg-gray-100" disabled />
+                        <x-input-error :messages="$errors->get('email')" class="mt-2" />
                     </div>
                     <div>
                         <x-input-label for="name" value="Your name" />
