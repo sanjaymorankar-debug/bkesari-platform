@@ -362,4 +362,29 @@ class ExamScreensTest extends TestCase
             $this->assertSame($management, $this->actingAs($user)->get(route('competitive-exams.school'))->status(), $who);
         }
     }
+
+    public function test_the_exam_module_lives_under_exam(): void
+    {
+        $paths = fn (string $name, array $with = []): string => route('competitive-exams.'.$name, $with, false);
+
+        $this->assertSame('/exam', $paths('index'));
+        $this->assertSame('/exam/analysis', $paths('analysis'));
+        $this->assertSame('/exam/school', $paths('school'));
+        $this->assertSame('/exam/7/edit', $paths('edit', ['exam' => 7]));
+        $this->assertSame('/exam/7/take', $paths('take', ['exam' => 7]));
+        $this->assertSame('/exam/7/results', $paths('results', ['exam' => 7]));
+        $this->assertSame('/exam/attempts/7', $paths('result', ['attempt' => 7]));
+
+        $school = $this->makeSchool();
+        $student = $this->studentIn($school);
+        $exam = $this->topicPaper();
+        $attempt = $this->submitted($student, $exam);
+
+        $this->actingAs($student)->get('/exam')->assertOk();
+        $this->actingAs($student)->get('/exam/attempts/'.$attempt->id)->assertOk();
+        $admin = $this->makeSchoolAdmin($school);
+        $this->actingAs($admin)->get('/exam/analysis')->assertOk();
+        $this->actingAs($admin)->get('/exam/school')->assertOk();
+        $this->actingAs($admin)->get('/exam/'.$exam->id.'/results')->assertOk();
+    }
 }

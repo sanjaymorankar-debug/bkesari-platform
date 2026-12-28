@@ -625,6 +625,8 @@ block on browser calls to render methods 5 more, so the floors are now 678 tests
 720 passed, 1 skipped, 1 failed, the failure and the extra skips being that PHP build's `pdo_pgsql` check again.
 S3c's schema comparison and S3d match (6,055 lines, 73 CHECKs). S3b's demo seed, S4, S5, S6 and S7 were **not** run.
 
+**Exams at `/edu/exam`, 2026-12-28**: 723 tests (`ExamScreensTest` adds the address test), otherwise the same floors.
+
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
 `bootstrap/providers.php`, `database/seeders/FacilitySeeder.php`,
