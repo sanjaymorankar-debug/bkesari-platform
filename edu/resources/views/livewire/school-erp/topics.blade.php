@@ -126,6 +126,7 @@ new #[Layout('layouts.app')] class extends Component
             'plan' => $t === null ? [] : $topics->plan($t),
             'progress' => $t === null ? null : $topics->progress($t),
             'next' => $t === null ? null : $topics->next($t->schoolClass, $t->subject),
+            'inOrder' => $t !== null && $topics->inOrder($topics->syllabus($t->schoolClass, $t->subject)),
             'today' => SchoolErpAccess::today(),
             'known' => $t === null ? collect() : ExamTopic::where('standard', ExamAccessService::standardFrom($t->schoolClass->name) ?? 0)->orderBy('subject')->distinct()->pluck('subject'),
             'chosen' => $t,
@@ -158,7 +159,8 @@ new #[Layout('layouts.app')] class extends Component
                     @foreach ($teachings as $t) <option value="{{ $t->id }}" @selected($t->id === $chosen->id)>{{ $t->schoolClass->label() }}, {{ $t->subject->name }}{{ $t->teacher_user_id === auth()->id() ? '' : ' ('.$t->teacher->name.')' }}</option> @endforeach
                 </select>
                 @if ($rows->isNotEmpty())
-                    <p class="text-sm text-gray-700 mt-4">{{ $progress['done'] }} of {{ $progress['total'] }} chapters completed, {{ $progress['expected'] }} planned before today.@if ($progress['expected'] > $progress['done']) <strong class="text-amber-900">{{ $progress['expected'] - $progress['done'] }} behind the plan.</strong>@elseif ($progress['done'] > $progress['expected']) Ahead of the plan.@endif</p>
+                    <p class="text-sm text-gray-700 mt-4">{{ $progress['done'] }} of {{ $progress['total'] }} chapters completed{{ $plan ? ', '.$progress['expected'].' planned before today' : '' }}.@if ($progress['expected'] > $progress['done']) <strong class="text-amber-900">{{ $progress['expected'] - $progress['done'] }} behind the plan.</strong>@elseif ($plan && $progress['done'] > $progress['expected']) Ahead of the plan.@endif</p>
+                    @if ($mine && ! $inOrder) <p class="text-sm text-gray-600 mt-2">The paper-setting team has not confirmed the teaching order yet, so you can complete any chapter. The class gets a paper on it at once, and you get the report.</p> @endif
                     <p class="text-sm mt-2"><a href="{{ route('school-erp.class-progress', ['class' => $chosen->school_class_id, 'teaching' => $chosen->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Report of every student in this subject</a></p>
                 @endif
             </div>
@@ -210,6 +212,7 @@ new #[Layout('layouts.app')] class extends Component
                             @endif
                         </div>
                         <span class="flex items-center gap-4">
+                            @if ($mine && ! $inOrder && ! $d) <x-erp-button type="button" quiet wire:click="complete({{ $r['topic']->id }})" wire:loading.attr="disabled" aria-label="Mark {{ $r['topic']->name }} completed">Completed</x-erp-button> @endif
                             @if ($set) <a href="{{ route('competitive-exams.class', [$set->competitive_exam_id, $set->school_class_id]) }}" wire:navigate aria-label="Report on {{ $r['topic']->name }}" class="text-indigo-600 hover:underline">Report</a> @endif
                             @if ($mine && $d && ! $d->revisit && $r['sat'] > 0) <button type="button" wire:click="planAgain({{ $d->id }}, true)" aria-label="Teach {{ $r['topic']->name }} again" class="text-indigo-600 hover:underline">Teach again</button> @endif
                             @if ($mine && $r['sat'] === 0 && $d && ! $set?->isClosed()) <button type="button" wire:click="undo({{ $d->id }})" wire:confirm="Open {{ $r['topic']->name }} again and take the paper away?" aria-label="Undo {{ $r['topic']->name }}" class="text-red-600 hover:underline">Undo</button> @endif

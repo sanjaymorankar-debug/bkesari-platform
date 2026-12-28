@@ -41,7 +41,8 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 - **Every day:** the subject's teacher marks a topic completed (`class_topics`). The class gets a short paper on it at once, open to
   the end of the next day. With no paper yet, the class gets one when the team publishes it, for up to 14 days.
 - **The syllabus has an order.** The team sets the order of the chapters and the lessons each needs (`exam_topics.position`, `days`).
-  A teacher completes them in that order only. The planned dates come from the timetable, working days and holidays, from the day the
+  Once the team confirms the order (`in_order`), a teacher completes them in it only; before that, in any order and without planned
+  dates. The first chapters came from the starter papers alphabetically, so the team must arrange and confirm each subject. The planned dates come from the timetable, working days and holidays, from the day the
   teacher got the subject, and the page says how many chapters the class is behind.
 - **Teach again:** a completed chapter can go on the teacher's list, with a note (`class_topics.revisit`). "Taught again" gives the
   class another short paper it has not had; the last paper counts in the reports.

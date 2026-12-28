@@ -35,7 +35,7 @@ class SyllabusTest extends TestCase
         parent::setUp();
         $this->buildClass(); // Wednesday 16 December 2026
         foreach (['Fractions', 'Angles', 'Algebra'] as $name) {
-            $this->chapters[$name] = ExamTopic::create(['standard' => 8, 'subject' => 'Mathematics', 'name' => $name]);
+            $this->chapters[$name] = ExamTopic::create(['standard' => 8, 'subject' => 'Mathematics', 'name' => $name, 'in_order' => true]);
         }
         $this->teaching = $this->class->teachings()->sole();
     }
@@ -72,6 +72,27 @@ class SyllabusTest extends TestCase
         Volt::actingAs($this->paperSetter())->test('competitive-exams.topics')->set('standard', '8')->call('move', $this->chapters['Algebra']->id, -1)->call('setDays', $this->chapters['Algebra']->id, '3');
         $this->assertSame(['Fractions', 'Algebra', 'Angles'], app(ClassTopicService::class)->syllabus($this->class, $this->maths)->pluck('name')->all());
         $this->assertSame(3, $this->chapters['Algebra']->refresh()->days);
+    }
+
+    public function test_an_order_nobody_confirmed_binds_no_teacher(): void
+    {
+        ExamTopic::query()->update(['in_order' => false]);
+        $service = app(ClassTopicService::class);
+        $this->assertSame([[], null], [$service->plan($this->teaching), $service->next($this->class, $this->maths)]);
+        $this->page()->assertSee('has not confirmed the teaching order')->assertDontSee('Teach now')->assertDontSee('planned before')->assertDontSee('Ahead of the plan')
+            ->call('complete', $this->chapters['Algebra']->id)->assertHasNoErrors()->assertSee('1 of 3 chapters completed.');
+        $this->page($this->admin)->assertDontSee('Mark Fractions completed');
+
+        // Moving a chapter does not confirm a half-made order; the button does, for this subject alone.
+        ExamTopic::create(['standard' => 8, 'subject' => 'English', 'name' => 'Grammar']);
+        $team = Volt::actingAs($this->paperSetter())->test('competitive-exams.topics')->set('standard', '8')->set('subject', 'Mathematics')->assertSee('This order is not confirmed')
+            ->call('move', $this->chapters['Angles']->id, -1);
+        $this->assertNull($service->next($this->class, $this->maths));
+        $team->call('confirmOrder')->assertSee('teachers now follow this order');
+        $this->assertSame('Angles', $service->next($this->class, $this->maths)->name);
+        $this->assertFalse(ExamTopic::where('subject', 'English')->sole()->in_order);
+        $this->assertTrue(ExamTopic::create(['standard' => 8, 'subject' => 'Mathematics', 'name' => 'Graphs'])->in_order);
+        Volt::actingAs($this->mathsTeacher)->test('competitive-exams.topics')->assertForbidden();
     }
 
     public function test_the_plan_uses_teaching_days_and_says_who_is_behind(): void

@@ -91,6 +91,14 @@ new #[Layout('layouts.app')] class extends Component
         $list->values()->each(fn (ExamTopic $t, int $i) => $t->position === $i + 1 || $t->update(['position' => $i + 1]));
     }
 
+    /** From now on teachers follow the order shown. */
+    public function confirmOrder(): void
+    {
+        $this->authorizeSetter();
+        ExamTopic::where('standard', $this->std())->where('subject', $this->shown())->update(['in_order' => true]);
+        $this->flash = "Std {$this->std()} {$this->shown()}: teachers now follow this order.";
+    }
+
     public function setDays(int $id, string $days): void
     {
         $this->authorizeSetter();
@@ -142,7 +150,7 @@ new #[Layout('layouts.app')] class extends Component
         @if ($flash) <div role="status" aria-live="polite" class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 text-sm">{{ $flash }}</div> @endif
 
         <div class="bg-white rounded-lg shadow p-6">
-            <p class="text-sm text-gray-600 mb-4">This is the syllabus teachers follow, in this order. The days say how long each chapter takes, and give every class its plan. When a teacher marks a chapter completed, the class gets the short paper on it at once.</p>
+            <p class="text-sm text-gray-600 mb-4">Put the chapters in teaching order. The days say how long each chapter takes, and give every class its plan. When a teacher marks a chapter completed, the class gets the short paper on it at once.</p>
             <div class="grid sm:grid-cols-2 gap-4 mb-6">
                 <div>
                     <label for="standard" class="block text-sm font-medium text-gray-700 mb-1">Standard</label>
@@ -153,6 +161,16 @@ new #[Layout('layouts.app')] class extends Component
                     <select wire:model.live="subject" id="subject" class="w-full rounded border-gray-300 text-sm">@foreach ($subjects as $s) <option value="{{ $s }}" @selected($s === $shown)>{{ $s }}</option> @endforeach</select>
                 </div>
             </div>
+            @if ($topics->isNotEmpty())
+                @if ($topics->every('in_order'))
+                    <p class="text-sm text-gray-700 mb-2">Teachers follow this order. A change here changes it for every class at once.</p>
+                @else
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-lg p-4 mb-2">
+                        <p class="text-sm text-amber-900">This order is not confirmed. Until it is, teachers complete chapters in any order and see no planned dates.</p>
+                        <x-erp-button type="button" wire:click="confirmOrder">This is the teaching order</x-erp-button>
+                    </div>
+                @endif
+            @endif
             @forelse ($topics as $t)
                 <div wire:key="topic-{{ $t->id }}" class="py-4 border-b last:border-0 text-sm">
                     <div class="flex flex-wrap items-center justify-between gap-3">

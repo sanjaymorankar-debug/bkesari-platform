@@ -16,6 +16,9 @@ return new class extends Migration
         Schema::table('exam_topics', function (Blueprint $table) {
             $table->unsignedSmallInteger('position')->default(0);
             $table->unsignedSmallInteger('days')->default(1);
+            // The team has said this is the teaching order. Until then it binds no teacher:
+            // the first chapters came from the starter papers, in alphabetical order.
+            $table->boolean('in_order')->default(false);
         });
 
         // Chapters made before this keep the order they were made in.
@@ -34,6 +37,6 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('class_topics', fn (Blueprint $table) => $table->dropColumn(['revisit', 'revisit_note']));
-        Schema::table('exam_topics', fn (Blueprint $table) => $table->dropColumn(['position', 'days']));
+        Schema::table('exam_topics', fn (Blueprint $table) => $table->dropColumn(['position', 'days', 'in_order']));
     }
 };

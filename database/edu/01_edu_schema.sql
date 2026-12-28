@@ -6378,7 +6378,8 @@ CREATE TABLE public.exam_topics (
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
     "position" smallint DEFAULT '0'::smallint NOT NULL,
-    days smallint DEFAULT '1'::smallint NOT NULL
+    days smallint DEFAULT '1'::smallint NOT NULL,
+    in_order boolean DEFAULT false NOT NULL
 );
 
 CREATE SEQUENCE public.exam_topics_id_seq

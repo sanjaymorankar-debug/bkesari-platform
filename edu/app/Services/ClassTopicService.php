@@ -46,6 +46,12 @@ class ClassTopicService
             ->filter(fn (ExamTopic $t): bool => self::subjectKey($t->subject) === self::subjectKey($subject->name))->values();
     }
 
+    /** Has the team confirmed the teaching order? Until then a teacher completes any chapter, and nothing is planned. */
+    public function inOrder(Collection $syllabus): bool
+    {
+        return $syllabus->isNotEmpty() && $syllabus->every(fn (ExamTopic $t): bool => $t->in_order);
+    }
+
     /** Schools write one subject in several ways. */
     private const SAME_SUBJECT = [
         'mathematics' => ['maths', 'math', 'गणित'],
@@ -75,7 +81,7 @@ class ClassTopicService
      * or on the day the subject got its teacher if that was later. It uses the days the
      * timetable gives the subject, else every working day, without holidays.
      *
-     * @return array<int, array{from: string, to: string}> by chapter
+     * @return array<int, array{from: string, to: string}> by chapter; none while the order is not confirmed
      */
     public function plan(ClassTeaching $t): array
     {
@@ -86,8 +92,9 @@ class ClassTopicService
         $day = Carbon::parse(max($class->year->starts_on->toDateString(), $t->created_at?->timezone('Asia/Kolkata')->toDateString() ?? ''));
         $last = $class->year->ends_on->copy();
         $plan = [];
+        $syllabus = $this->syllabus($class, $t->subject);
 
-        foreach ($this->syllabus($class, $t->subject) as $topic) {
+        foreach ($this->inOrder($syllabus) ? $syllabus : [] as $topic) {
             $days = [];
 
             while (count($days) < max(1, $topic->days) && $day <= $last) {
@@ -120,12 +127,14 @@ class ClassTopicService
         ];
     }
 
-    /** The chapter to teach now: the first one of the syllabus not completed yet. */
+    /** The chapter to teach now: the first one of a confirmed syllabus not completed yet. */
     public function next(SchoolClass $class, SchoolSubject $subject): ?ExamTopic
     {
         $done = ClassTopic::where('school_class_id', $class->id)->pluck('exam_topic_id');
 
-        return $this->syllabus($class, $subject)->first(fn (ExamTopic $t): bool => ! $done->contains($t->id));
+        $syllabus = $this->syllabus($class, $subject);
+
+        return ! $this->inOrder($syllabus) ? null : $syllabus->first(fn (ExamTopic $t): bool => ! $done->contains($t->id));
     }
 
     /** The teacher will teach a completed chapter again, or has decided not to. */
