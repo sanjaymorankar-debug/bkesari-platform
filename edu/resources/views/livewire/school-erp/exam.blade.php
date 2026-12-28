@@ -40,7 +40,7 @@ new #[Layout('layouts.app')] class extends Component
     {
         $access = app(SchoolErpAccess::class);
         $class = $this->exam->schoolClass;
-        abort_unless($access->manages(Auth::user(), $class->school_id) || $access->teaches(Auth::user(), $class), 403, 'You can only open exams of a class you teach.');
+        abort_unless($access->manages(Auth::user(), $class->school_id) || $access->teaches(Auth::user(), $class), 404);
     }
 
     public function addPaper(SchoolExamService $exams): void
@@ -68,6 +68,12 @@ new #[Layout('layouts.app')] class extends Component
     {
         $exams->saveRemarks(Auth::user(), $this->exam, $this->remarks);
         $this->flash = 'Remarks saved.';
+    }
+
+    public function check(SchoolExamService $exams): void
+    {
+        $exams->check(Auth::user(), $this->exam);
+        $this->flash = 'Checked. The school’s management can publish now.';
     }
 
     public function publish(SchoolExamService $exams): void
@@ -184,14 +190,27 @@ new #[Layout('layouts.app')] class extends Component
             </form>
         @endif
 
+        @if ($leads && ! $exam->isPublished() && $papers->isNotEmpty() && $papers->every(fn ($p) => $p->status === 'sent'))
+            <div class="bg-white rounded-lg shadow p-6 space-y-4">
+                <h3 class="font-semibold text-gray-900">Class teacher’s check</h3>
+                @if ($exam->checked_at)
+                    <p class="text-sm text-gray-600">You checked these results. If a subject goes back to its teacher, they need checking again.</p>
+                @else
+                    <p class="text-sm text-gray-600">Compare each name with its marks in the table above. Look for marks that do not fit the student, such as two neighbours swapped. If something is wrong, ask the management to return that subject.</p>
+                    <button type="button" wire:click="check" wire:confirm="Have you compared every name with its marks?" class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">I have checked names and marks</button>
+                @endif
+            </div>
+        @endif
+
         @if ($manages && ! $exam->isPublished() && $papers->isNotEmpty())
             <div class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h3 class="font-semibold text-gray-900">Publish</h3>
-                @if ($papers->every(fn ($p) => $p->status === 'sent'))
+                @if ($exam->checked_at)
+                    <p class="text-sm text-gray-600">Checked by {{ $exam->checkedBy?->name ?? 'the class teacher' }}, {{ $exam->checked_at->timezone('Asia/Kolkata')->format('j M Y') }}.</p>
                     <p class="text-sm text-gray-600">Families see the results at once. After this, a mark changes only through a correction that stays on record.</p>
                     <button type="button" wire:click="publish" wire:confirm="Publish these results to families now?" class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Publish results</button>
                 @else
-                    <p class="text-sm text-gray-600">You can publish when every subject is sent by its teacher.</p>
+                    <p class="text-sm text-gray-600">You can publish when every subject is sent by its teacher and the class teacher has checked the results.{{ $schoolClass->class_teacher_user_id ? '' : ' This class has no class teacher yet: choose one on the class page.' }}</p>
                 @endif
             </div>
         @endif

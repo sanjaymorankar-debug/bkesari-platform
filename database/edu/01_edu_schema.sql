@@ -2,7 +2,7 @@
 -- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, users.mobile 2026-11-03;
 -- verification attribution columns added 2026-11-04; users.hub_role 2026-11-17; competitive exams
 -- 2026-12-27, exam topics and report cards, and the
--- school ERP 2026-12-28) from the 76 migrations in
+-- school ERP 2026-12-28) from the 77 migrations in
 -- edu/database/migrations, run with
 -- `php artisan migrate` on PostgreSQL 16 and dumped with `pg_dump --schema-only --no-owner
 -- --no-privileges`. It is therefore exactly what the app's own migrations create on
@@ -5545,6 +5545,8 @@ CREATE TABLE public.school_exams (
     published_at timestamp(0) without time zone,
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
+    checked_by_user_id bigint,
+    checked_at timestamp(0) without time zone,
     CONSTRAINT school_exams_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'published'::character varying])::text[])))
 );
 
@@ -6308,6 +6310,11 @@ ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_managed_by_school_id_foreign FOREIGN KEY (managed_by_school_id) REFERENCES public.schools(id) ON DELETE SET NULL;
 
 
+-- Class teacher's check (migration 77, added 2026-12-28)
+ALTER TABLE ONLY public.school_exams
+    ADD CONSTRAINT school_exams_checked_by_user_id_foreign FOREIGN KEY (checked_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
 -- Laravel's migrations log, so a later 'php artisan migrate' only runs NEW migrations.
 INSERT INTO public.migrations VALUES
 	(1, '0001_01_01_000000_create_users_table', 1),
@@ -6385,5 +6392,6 @@ INSERT INTO public.migrations VALUES
 	(73, '2026_12_28_100000_add_exam_topics_and_report_emails', 1),
 	(74, '2026_12_28_200000_create_school_erp_core_tables', 1),
 	(75, '2026_12_28_210000_create_school_exam_tables', 1),
-	(76, '2026_12_28_220000_create_school_erp_office_tables', 1) ON CONFLICT DO NOTHING;
-SELECT pg_catalog.setval('public.migrations_id_seq', 76, true);
+	(76, '2026_12_28_220000_create_school_erp_office_tables', 1),
+	(77, '2026_12_28_230000_add_class_teacher_check_to_school_exams', 1) ON CONFLICT DO NOTHING;
+SELECT pg_catalog.setval('public.migrations_id_seq', 77, true);

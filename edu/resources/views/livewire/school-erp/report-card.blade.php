@@ -21,7 +21,7 @@ new #[Layout('layouts.app')] class extends Component
 
     private function authorizeViewer(): void
     {
-        abort_unless(app(SchoolErpAccess::class)->canViewStudent(Auth::user(), $this->card->student_user_id, $this->card->exam->schoolClass->school_id), 403, 'You cannot see this report card.');
+        abort_unless(app(SchoolErpAccess::class)->canViewStudent(Auth::user(), $this->card->student_user_id, $this->card->exam->schoolClass->school_id), 404);
     }
 
     public function with(): array

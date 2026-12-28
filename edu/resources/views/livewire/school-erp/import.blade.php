@@ -34,6 +34,8 @@ new #[Layout('layouts.app')] class extends Component
     #[Locked]
     public array $sample = [];
 
+    public bool $notTheSameChild = false;
+
     public string $flash = '';
 
     public function mount(School $school): void
@@ -54,7 +56,7 @@ new #[Layout('layouts.app')] class extends Component
             return;
         }
 
-        $read = $accounts->readFile(Auth::user(), $this->school->id, $csv);
+        $read = $accounts->readFile(Auth::user(), $this->school->id, $csv, $this->notTheSameChild);
         $this->problems = array_slice($read['errors'], 0, 300);
 
         if ($read['errors'] === []) {
@@ -67,7 +69,7 @@ new #[Layout('layouts.app')] class extends Component
     public function import(StudentAccountService $accounts): void
     {
         abort_if($this->checked === '', 422);
-        $count = $accounts->import(Auth::user(), $this->school->id, $this->checked);
+        $count = $accounts->import(Auth::user(), $this->school->id, $this->checked, $this->notTheSameChild);
         $this->reset(['checked', 'ready', 'problems', 'sample', 'text', 'upload']);
         $this->flash = $count === 1 ? '1 student added.' : "{$count} students added. Open a class to make their sign-ins.";
     }
@@ -97,6 +99,7 @@ new #[Layout('layouts.app')] class extends Component
                 <label for="text" class="block text-sm font-medium text-gray-700 mb-1">Or paste the rows here</label>
                 <textarea wire:model="text" id="text" rows="5" class="w-full rounded border-gray-300 text-sm"></textarea>
             </div>
+            <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="notTheSameChild" class="rounded border-gray-300"> I have checked every child with the same name and date of birth: they are different children</label>
             <x-erp-button wire:loading.attr="disabled" wire:target="upload,check">Check the rows</x-erp-button>
         </form>
 

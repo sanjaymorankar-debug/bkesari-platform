@@ -86,7 +86,7 @@ class SchoolErpTest extends TestCase
         }
 
         Volt::actingAs($this->classTeacher)->test('school-erp.class', ['class' => $this->class])->assertOk()->assertDontSee('Add a student');
-        Volt::actingAs($this->makeVerifiedTeacher($this->school))->test('school-erp.class', ['class' => $this->class])->assertForbidden();
+        Volt::actingAs($this->makeVerifiedTeacher($this->school))->test('school-erp.class', ['class' => $this->class])->assertNotFound();
     }
 
     public function test_only_an_approved_student_joins_and_seats_and_roll_numbers_hold(): void
@@ -189,7 +189,7 @@ class SchoolErpTest extends TestCase
 
         foreach ($outsiders as $user) {
             $this->refused(fn () => app(AttendanceService::class)->save($user, $this->class, '2026-12-16', [$this->student->id => 'present']));
-            Volt::actingAs($user)->test('school-erp.student', ['school' => $this->school, 'student' => $this->student])->assertForbidden();
+            Volt::actingAs($user)->test('school-erp.student', ['school' => $this->school, 'student' => $this->student])->assertNotFound();
         }
 
         foreach ([$this->student, $this->mathsTeacher, $this->admin] as $user) {

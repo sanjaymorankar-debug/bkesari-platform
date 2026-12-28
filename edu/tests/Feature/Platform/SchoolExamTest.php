@@ -8,6 +8,7 @@ use App\Models\SchoolExamPaper;
 use App\Models\SchoolMarkCorrection;
 use App\Models\SchoolReportCard;
 use App\Models\TeacherSchoolRelationship;
+use App\Models\User;
 use App\Services\SchoolClassService;
 use App\Services\SchoolExamService;
 use App\Support\MarksRules;
@@ -42,6 +43,7 @@ class SchoolExamTest extends TestCase
         $service = app(SchoolExamService::class);
         $service->saveMarks($this->mathsTeacher, $this->paper, [$this->student->id => ['th' => $theory, 'pr' => $internal]]);
         $service->send($this->mathsTeacher, $this->paper);
+        $service->check($this->classTeacher, $this->exam);
         $service->publish($this->admin, $this->exam);
 
         return SchoolReportCard::where('student_user_id', $this->student->id)->latest('version')->first();
@@ -77,7 +79,7 @@ class SchoolExamTest extends TestCase
             ->set("scores.{$id}.pr", '18')->call('send')->assertHasNoErrors()->assertSee('Sent');
 
         Volt::actingAs($this->classTeacher)->test('school-erp.exam', ['exam' => $this->exam])
-            ->assertSee('79 B1')->set("remarks.{$id}", 'Careful with units.')->call('saveRemarks')->assertHasNoErrors();
+            ->assertSee('79 B1')->set("remarks.{$id}", 'Careful with units.')->call('saveRemarks')->assertHasNoErrors()->call('check')->assertHasNoErrors();
         Volt::actingAs($guardian)->test('school-erp.student', ['school' => $this->school, 'student' => $this->student])->assertSee('No school results are published yet');
 
         Volt::actingAs($this->admin)->test('school-erp.exam', ['exam' => $this->exam])->call('publish')->assertHasNoErrors()->assertSee('Published');
@@ -97,6 +99,7 @@ class SchoolExamTest extends TestCase
         $service = app(SchoolExamService::class);
         $service->saveMarks($this->admin, $this->paper, [$this->student->id => ['th' => '61', 'pr' => '18']]);
         $service->send($this->admin, $this->paper);
+        $service->check($this->classTeacher, $this->exam);
 
         Volt::actingAs($this->admin)->test('school-erp.exam', ['exam' => $this->exam])->call('publish')->assertHasErrors('publish');
         $this->assertSame(0, SchoolReportCard::count());
@@ -116,6 +119,28 @@ class SchoolExamTest extends TestCase
 
         Volt::actingAs($this->admin)->test('school-erp.exam', ['exam' => $this->exam])->call('publish')->assertHasErrors('publish');
         $this->assertSame(0, SchoolReportCard::count());
+    }
+
+    public function test_the_class_teacher_compares_names_and_marks_before_publishing(): void
+    {
+        $service = app(SchoolExamService::class);
+        $page = fn (User $user) => Volt::actingAs($user)->test('school-erp.exam', ['exam' => $this->exam->fresh()]);
+        $service->saveMarks($this->mathsTeacher, $this->paper, [$this->student->id => ['th' => '61', 'pr' => '18']]);
+        $page($this->classTeacher)->call('check')->assertHasErrors('publish');
+        $service->send($this->mathsTeacher, $this->paper);
+
+        $page($this->admin)->assertSee('the class teacher has checked the results')->call('publish')->assertHasErrors('publish')->call('check')->assertForbidden();
+        $page($this->mathsTeacher)->call('check')->assertForbidden();
+        $page($this->classTeacher)->assertSee('Compare each name with its marks')->call('check')->assertHasNoErrors();
+        $this->assertSame($this->classTeacher->id, $this->exam->refresh()->checked_by_user_id);
+
+        // Marks that go back have to be checked again.
+        $service->returnToTeacher($this->admin, $this->paper);
+        $service->send($this->mathsTeacher, $this->paper);
+        $page($this->admin)->call('publish')->assertHasErrors('publish');
+        $page($this->classTeacher)->call('check');
+        $page($this->admin)->call('publish')->assertHasNoErrors();
+        $this->assertSame(1, SchoolReportCard::count());
     }
 
     public function test_sent_and_published_marks_are_locked(): void
@@ -161,12 +186,12 @@ class SchoolExamTest extends TestCase
             $this->makeSchoolAdmin($this->makeSchool()), $this->makeDistrictOfficer($this->school)];
 
         foreach ($strangers as $user) {
-            Volt::actingAs($user)->test('school-erp.report-card', ['card' => $card])->assertForbidden();
-            Volt::actingAs($user)->test('school-erp.exam', ['exam' => $this->exam])->assertForbidden();
+            Volt::actingAs($user)->test('school-erp.report-card', ['card' => $card])->assertNotFound();
+            Volt::actingAs($user)->test('school-erp.exam', ['exam' => $this->exam])->assertNotFound();
         }
 
         foreach ([$this->classTeacher, $this->admin, $this->student] as $user) {
-            Volt::actingAs($user)->test('school-erp.paper', ['paper' => $this->paper])->assertForbidden();
+            Volt::actingAs($user)->test('school-erp.paper', ['paper' => $this->paper])->assertNotFound();
         }
     }
 }

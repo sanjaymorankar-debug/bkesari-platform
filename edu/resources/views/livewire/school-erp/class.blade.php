@@ -42,6 +42,12 @@ new #[Layout('layouts.app')] class extends Component
 
     public string $newEmail = '';
 
+    /** Set after the warning: the management says these are two children. */
+    public bool $notTheSameChild = false;
+
+    #[Locked]
+    public bool $askSameChild = false;
+
     /** One-time passwords, for this one page view. Never in the page's saved state. */
     protected array $slips = [];
 
@@ -50,7 +56,7 @@ new #[Layout('layouts.app')] class extends Component
     public function mount(SchoolClass $class): void
     {
         $this->class = $class;
-        abort_unless($this->manages() || app(SchoolErpAccess::class)->teaches(Auth::user(), $class), 403, 'You can only open a class you teach.');
+        abort_unless($this->manages() || app(SchoolErpAccess::class)->teaches(Auth::user(), $class), 404);
         $this->classTeacher = (string) $class->class_teacher_user_id;
     }
 
@@ -73,16 +79,18 @@ new #[Layout('layouts.app')] class extends Component
             $student = $accounts->create(Auth::user(), $this->class, [
                 'admission_no' => trim($this->newAdmissionNo), 'full_name' => trim($this->newName), 'date_of_birth' => $this->newBorn,
                 'gender' => $this->newGender, 'roll_no' => $this->newRoll === '' ? null : $this->newRoll, 'email' => mb_strtolower(trim($this->newEmail)) ?: null,
-            ]);
+            ], notTheSameChild: $this->askSameChild && $this->notTheSameChild);
         } catch (ValidationException $e) {
+            $this->askSameChild = isset($e->errors()['same_child']);
+
             // The service names its own fields; show each problem under the box it is about.
-            $boxes = ['admission_no' => 'newAdmissionNo', 'full_name' => 'newName', 'date_of_birth' => 'newBorn', 'gender' => 'newGender', 'roll_no' => 'newRoll', 'email' => 'newEmail', 'rollNo' => 'newRoll', 'student' => 'newName'];
+            $boxes = ['admission_no' => 'newAdmissionNo', 'full_name' => 'newName', 'date_of_birth' => 'newBorn', 'gender' => 'newGender', 'roll_no' => 'newRoll', 'email' => 'newEmail', 'rollNo' => 'newRoll', 'student' => 'newName', 'same_child' => 'sameChild'];
 
             throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn (array $m, string $k): array => [$boxes[$k] ?? 'newName' => $m])->all());
         }
 
         $this->slips = [$accounts->giveSignIn(Auth::user(), $student)];
-        $this->reset(['newName', 'newAdmissionNo', 'newBorn', 'newGender', 'newRoll', 'newEmail']);
+        $this->reset(['askSameChild', 'notTheSameChild', 'newName', 'newAdmissionNo', 'newBorn', 'newGender', 'newRoll', 'newEmail']);
         $this->flash = 'Student added to the class.';
     }
 
@@ -114,7 +122,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function with(SchoolClassService $classes): array
     {
-        abort_unless($this->manages() || app(SchoolErpAccess::class)->teaches(Auth::user(), $this->class), 403);
+        abort_unless($this->manages() || app(SchoolErpAccess::class)->teaches(Auth::user(), $this->class), 404);
 
         return [
             'manages' => $this->manages(),
@@ -185,6 +193,12 @@ new #[Layout('layouts.app')] class extends Component
                     <x-erp-field label="Roll number (optional)" name="newRoll" type="number" min="1" max="9999" />
                     <x-erp-field label="Student’s own email (optional)" name="newEmail" type="email" />
                 </div>
+                @if ($askSameChild)
+                    <div role="alert" class="space-y-2">
+                        <x-input-error :messages="$errors->get('sameChild')" />
+                        <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="notTheSameChild" class="rounded border-gray-300"> I have checked: these are two different children</label>
+                    </div>
+                @endif
                 <x-erp-button>Add new student</x-erp-button>
             </form>
 

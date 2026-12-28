@@ -44,7 +44,7 @@ new #[Layout('layouts.app')] class extends Component
 
     private function authorizeTeacher(): void
     {
-        abort_unless(app(SchoolExamService::class)->canEnter(Auth::user(), $this->paper), 403, 'Only the teacher of this subject can enter these marks.');
+        abort_unless(app(SchoolExamService::class)->canEnter(Auth::user(), $this->paper), 404);
     }
 
     public function save(SchoolExamService $exams): void

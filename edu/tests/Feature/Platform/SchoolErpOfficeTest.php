@@ -23,6 +23,7 @@ use App\Services\SchoolNoticeService;
 use App\Services\SchoolYearMoveService;
 use App\Services\StudentAccountService;
 use App\Services\TimetableService;
+use App\Support\Aadhaar;
 use App\Support\StudentLogins;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -52,7 +53,7 @@ class SchoolErpOfficeTest extends TestCase
     private function schoolMade(string $admissionNo = '1001', ?string $email = null): User
     {
         return app(StudentAccountService::class)->create($this->admin, $this->class, [
-            'admission_no' => $admissionNo, 'full_name' => 'Asha Pawar', 'date_of_birth' => '2013-05-10', 'gender' => 'female', 'email' => $email,
+            'admission_no' => $admissionNo, 'full_name' => "Asha Pawar {$admissionNo}", 'date_of_birth' => '2013-05-10', 'gender' => 'female', 'email' => $email,
         ]);
     }
 
@@ -254,6 +255,33 @@ class SchoolErpOfficeTest extends TestCase
         $rolls = ClassEnrolment::where('school_class_id', $this->class->id)->with('student')->get()->pluck('roll_no', 'student.name');
         $this->assertSame([2, 3], [$rolls['Om Shinde'], $rolls['Pawar, Asha']]);
         $this->assertTrue(User::where('email', 'om@example.com')->sole()->hasRole('student'));
+    }
+
+    public function test_the_same_child_is_not_added_twice_without_a_question(): void
+    {
+        $page = Volt::actingAs($this->admin)->test('school-erp.class', ['class' => $this->class]);
+        $fill = fn (string $name, string $number, string $born) => $page->set('newName', $name)->set('newAdmissionNo', $number)->set('newBorn', $born)->set('newGender', 'female')->call('addStudent');
+
+        $fill('Asha Pawar', '1', '2013-05-10')->assertHasNoErrors();
+        $fill('Asha Pawar', '2', '2014-05-10')->assertHasNoErrors();
+        $fill('  asha   PAWAR ', '3', '2013-05-10')->assertHasErrors('sameChild')->assertSee('with admission number 1');
+        $this->assertSame(0, StudentSchoolRelationship::where('admission_no', '3')->count());
+        $page->set('notTheSameChild', true)->call('addStudent')->assertHasNoErrors()->assertSet('notTheSameChild', false);
+        $this->assertSame(1, StudentSchoolRelationship::where('admission_no', '3')->count());
+
+        $rows = self::HEAD."10,Asha Pawar,10/05/2013,female,8,A,,\n11,Om Rao,2013-01-01,male,8,A,,\n12,om rao,2013-01-01,male,8,A,,\n";
+        $import = Volt::actingAs($this->admin)->test('school-erp.import', ['school' => $this->school])->set('text', $rows)->call('check')
+            ->assertSee('is already at this school')->assertSee('are in row 3 too');
+        $import->set('notTheSameChild', true)->call('check')->assertSee('3 students ready')->call('import')->assertSee('3 students added');
+    }
+
+    public function test_a_phone_number_is_not_taken_for_an_aadhaar_number(): void
+    {
+        $this->assertTrue(Aadhaar::appearsIn('My number is 2341-2341-2346.'));
+
+        foreach (range(0, 9) as $last) {
+            $this->assertFalse(Aadhaar::appearsIn("Call +91 90000 0000{$last} or +91900000000{$last}"));
+        }
     }
 
     public function test_import_and_new_year_are_for_the_schools_management_only(): void

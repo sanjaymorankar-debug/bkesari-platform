@@ -57,7 +57,7 @@ new #[Layout('layouts.app')] class extends Component
 
     private function authorizeViewer(): void
     {
-        abort_unless(app(SchoolErpAccess::class)->canViewStudent(Auth::user(), $this->student->id, $this->school->id), 403, 'You cannot open this school record.');
+        abort_unless(app(SchoolErpAccess::class)->canViewStudent(Auth::user(), $this->student->id, $this->school->id), 404);
     }
 
     public function askLeave(StudentLeaveService $service): void

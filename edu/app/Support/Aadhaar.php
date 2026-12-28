@@ -5,7 +5,9 @@ namespace App\Support;
 /**
  * Education never stores an Aadhaar number (SCHOOL_ERP_PLAN.md, rule 5).
  * This finds one typed or pasted by mistake: twelve digits, in fours or
- * together, whose last digit is the right Verhoeff check digit.
+ * together, whose last digit is the right Verhoeff check digit. A number
+ * after a plus sign is a phone number: one in ten of those with +91 would
+ * pass the check digit by chance.
  */
 final class Aadhaar
 {
@@ -15,7 +17,7 @@ final class Aadhaar
 
     public static function appearsIn(string $text): bool
     {
-        preg_match_all('/(?<!\d)[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?!\d)/', $text, $matches);
+        preg_match_all('/(?<![\d+])[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?!\d)/', $text, $matches);
 
         foreach ($matches[0] as $match) {
             $check = 0;

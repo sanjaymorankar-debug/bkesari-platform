@@ -22,7 +22,8 @@ use Illuminate\Validation\ValidationException;
  * A school's own exams, from marks to report card.
  *
  * Two people stand behind every published mark: the subject's teacher enters
- * it, and somebody who entered none of the marks publishes. After that a mark
+ * it, and somebody who entered none of the marks publishes. In between, the
+ * class teacher compares names with marks. After that a mark
  * changes only through a correction one person asks for and another approves,
  * and the family's earlier report card is kept.
  */
@@ -58,6 +59,9 @@ class SchoolExamService
         if ($exam->papers()->where('school_subject_id', $subjectId)->exists()) {
             throw ValidationException::withMessages(['subject' => 'This subject is already in the exam.']);
         }
+
+        // A subject added after the check was not part of it.
+        $exam->forceFill(['checked_by_user_id' => null, 'checked_at' => null])->save();
 
         return $exam->papers()->create(['school_subject_id' => $subjectId, 'rule' => MarksRules::all()[$rule], 'day' => $day ?: null]);
     }
@@ -143,7 +147,12 @@ class SchoolExamService
     {
         abort_unless($this->canEnter($user, $paper) || $this->access->manages($user, $paper->exam->schoolClass->school_id), 403);
 
-        DB::transaction(fn () => $this->lockPaper($paper)->forceFill(['status' => 'draft'])->save());
+        DB::transaction(function () use ($paper): void {
+            $paper = $this->lockPaper($paper);
+            $paper->forceFill(['status' => 'draft'])->save();
+            // What the class teacher checked is about to change.
+            SchoolExam::whereKey($paper->school_exam_id)->update(['checked_by_user_id' => null, 'checked_at' => null]);
+        });
     }
 
     /** @param array<int|string, mixed> $remarks student id => text */
@@ -157,6 +166,26 @@ class SchoolExamService
             $text = mb_substr(trim((string) ($remarks[$enrolment->student_user_id] ?? '')), 0, 400);
             $text === '' ? SchoolExamRemark::where($key)->delete() : SchoolExamRemark::updateOrCreate($key, ['remark' => $text]);
         }
+    }
+
+    /** The class teacher has compared every name with its marks. */
+    public function check(User $teacher, SchoolExam $exam): void
+    {
+        abort_unless($this->access->leads($teacher, $exam->schoolClass), 403, 'Only the class teacher checks the results.');
+
+        DB::transaction(function () use ($teacher, $exam): void {
+            $locked = SchoolExam::whereKey($exam->id)->lockForUpdate()->firstOrFail();
+            $this->assertDraft($locked);
+
+            if ($locked->papers()->doesntExist() || $locked->papers()->where('status', 'draft')->exists()) {
+                throw ValidationException::withMessages(['publish' => 'Some subjects are not sent by their teacher yet.']);
+            }
+
+            $locked->forceFill(['checked_by_user_id' => $teacher->id, 'checked_at' => now()])->save();
+            AuditLog::record('school_exam.checked', $teacher->id, $locked);
+        });
+
+        $exam->refresh();
     }
 
     /** Lock the results and give every family a report card. */
@@ -175,6 +204,7 @@ class SchoolExamService
                 $papers->isEmpty() || $students->isEmpty() => 'Add subjects and students first.',
                 $papers->contains('status', 'draft') => 'Some subjects are not sent by their teacher yet.',
                 $papers->contains(fn (SchoolExamPaper $p): bool => $this->missing($p) !== 0) => 'A student who joined the class later has no marks. Return the subject to its teacher.',
+                $locked->checked_at === null => 'The class teacher has not compared the names and marks yet.',
                 $marks->contains('entered_by_user_id', $manager->id) => 'You entered marks in this exam, so another person must publish it.',
                 default => null,
             };

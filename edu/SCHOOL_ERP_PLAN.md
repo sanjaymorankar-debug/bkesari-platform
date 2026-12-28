@@ -24,7 +24,7 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 | Sign-in, roles, bkesari account | Education | Already live with the shared account |
 | Complaints, appeals, safeguarding | Education | Anonymous by design, independent of the school |
 | Online competitive exams | Education | 200-question papers, server clock, automatic marking |
-| School exams, marks rules, report cards | ERP | Teacher enters, another person publishes, corrections keep history |
+| School exams, marks rules, report cards | ERP, plus a class teacher's check | Teacher enters, class teacher compares names and marks, another person publishes, corrections keep history |
 | Guardian consent, data requests | Education | Per child and purpose, with retention rules |
 | Consent on paper | ERP | Education has none |
 | Fee list and yearly cost | Education | Public, with change history |
@@ -51,5 +51,10 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 - On bkesari.com the hub asks everyone for a bkesari account before `/edu` opens (D-039). A student without an email
   has none, so their user name works only where Education is open without the hub's sign-in. Their guardian and the
   school see the record either way. The owner has to decide how such students get in.
+- **Second layer of access checks, not built.** The original also had PostgreSQL check every row (row level security, set
+  for each request), so a screen that forgot its check still showed nothing. Here the checks are in `SchoolErpAccess`
+  and the services, and the tests try to get past them, but a forgotten check would not be caught by the database.
+  Adding it to the ERP tables is possible on Neon's pooler (the setting has to live inside a transaction) and needs a
+  database login that does not own the tables. The owner has to decide when.
 - A lawyer should confirm that a school may make accounts for children on its own authority (DPDP Act).
 - Online payment, SMS and hosting are not part of any release yet.

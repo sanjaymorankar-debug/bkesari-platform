@@ -15,12 +15,17 @@ class SchoolExam extends Model
 
     protected function casts(): array
     {
-        return ['published_at' => 'datetime'];
+        return ['published_at' => 'datetime', 'checked_at' => 'datetime'];
     }
 
     public function schoolClass(): BelongsTo
     {
         return $this->belongsTo(SchoolClass::class);
+    }
+
+    public function checkedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'checked_by_user_id');
     }
 
     public function papers(): HasMany

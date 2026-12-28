@@ -47,10 +47,14 @@ class StudentAccountService
      *
      * @throws ValidationException
      */
-    public function create(User $manager, SchoolClass $class, array $data, ?string $passwordHash = null): User
+    public function create(User $manager, SchoolClass $class, array $data, ?string $passwordHash = null, bool $notTheSameChild = false): User
     {
         abort_unless($this->access->manages($manager, $class->school_id), 403, 'Only this school’s management can add students.');
         $data = $this->validated($data, $class->school_id);
+
+        if (! $notTheSameChild && ($twin = $this->lookAlike($class->school_id, $data['full_name'], $data['date_of_birth'])) !== null) {
+            throw ValidationException::withMessages(['same_child' => $this->sameChild($twin)]);
+        }
 
         return DB::transaction(function () use ($manager, $class, $data, $passwordHash): User {
             $student = new User;
@@ -76,6 +80,23 @@ class StudentAccountService
 
             return $student;
         });
+    }
+
+    /**
+     * A student already at the school with the same name and date of birth:
+     * most likely the same child, about to get a second record. The name is
+     * compared without capitals or extra spaces.
+     */
+    public function lookAlike(int $schoolId, string $name, string $dateOfBirth): ?StudentSchoolRelationship
+    {
+        return StudentSchoolRelationship::where('school_id', $schoolId)->whereIn('status', ['verified', 'pending'])
+            ->whereHas('user.studentProfile', fn ($q) => $q->whereDate('date_of_birth', $dateOfBirth))
+            ->with('user:id,name')->get()->first(fn (StudentSchoolRelationship $l): bool => self::plainName($l->user->name) === self::plainName($name));
+    }
+
+    private static function plainName(string $name): string
+    {
+        return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $name) ?? $name));
     }
 
     /** The school may reset it until the student confirms an email of their own. */
@@ -136,7 +157,7 @@ class StudentAccountService
      *
      * @return array{errors: list<array{row: int, name: string, problem: string}>, rows: list<array<string, mixed>>}
      */
-    public function readFile(User $manager, int $schoolId, string $csv): array
+    public function readFile(User $manager, int $schoolId, string $csv, bool $notTheSameChild = false): array
     {
         abort_unless($this->access->manages($manager, $schoolId), 403, 'Only this school’s management can import students.');
         $lines = $this->csv($csv);
@@ -158,7 +179,7 @@ class StudentAccountService
         $byName = $classes->keyBy(fn (SchoolClass $c): string => mb_strtolower($c->label()));
         $rolls = $classes->mapWithKeys(fn (SchoolClass $c): array => [$c->id => array_fill_keys($c->enrolments->pluck('roll_no')->all(), true)])->all();
         $used = $classes->mapWithKeys(fn (SchoolClass $c): array => [$c->id => $c->enrolments->count()])->all();
-        $seen = [];
+        $seen = $children = [];
         $errors = $rows = [];
 
         foreach (array_slice($lines, 1, null, true) as $i => $line) {
@@ -192,6 +213,18 @@ class StudentAccountService
                 $seen[$key][$value] = true;
             }
 
+            if (! $notTheSameChild && $problems === []) {
+                $who = self::plainName($data['full_name']).'|'.$data['date_of_birth'];
+
+                if (isset($children[$who])) {
+                    $problems[] = "The same name and date of birth are in row {$children[$who]} too.";
+                } elseif (($twin = $this->lookAlike($schoolId, $data['full_name'], $data['date_of_birth'])) !== null) {
+                    $problems[] = $this->sameChild($twin);
+                }
+
+                $children[$who] ??= $i + 1;
+            }
+
             $class = $byName->get(mb_strtolower($cell('class').' '.($cell('division') ?: 'A')));
 
             if ($class === null) {
@@ -219,9 +252,9 @@ class StudentAccountService
     }
 
     /** All rows or none. @return int how many students were added */
-    public function import(User $manager, int $schoolId, string $csv): int
+    public function import(User $manager, int $schoolId, string $csv, bool $notTheSameChild = false): int
     {
-        $read = $this->readFile($manager, $schoolId, $csv);
+        $read = $this->readFile($manager, $schoolId, $csv, $notTheSameChild);
 
         if ($read['errors'] !== []) {
             throw ValidationException::withMessages(['file' => 'Some rows need correcting first.']);
@@ -238,7 +271,8 @@ class StudentAccountService
             $classes = SchoolClass::where('school_id', $schoolId)->findMany(array_unique(array_column($rows, 'class_id')))->keyBy('id');
 
             foreach ($rows as $row) {
-                $this->create($manager, $classes[$row['class_id']], $row, $hash);
+                // readFile() has just looked for the same child twice.
+                $this->create($manager, $classes[$row['class_id']], $row, $hash, true);
             }
 
             AuditLog::record('student.import', $manager->id, null, ['school_id' => $schoolId, 'students' => count($rows)]);
@@ -301,6 +335,12 @@ class StudentAccountService
         });
 
         return true;
+    }
+
+    private function sameChild(StudentSchoolRelationship $twin): string
+    {
+        return "{$twin->user->name}, born the same day, is already at this school".($twin->admission_no ? " with admission number {$twin->admission_no}" : '')
+            .($twin->status === 'pending' ? ' (waiting for approval)' : '').'. This looks like the same child.';
     }
 
     private function codes(): SignInCodes
