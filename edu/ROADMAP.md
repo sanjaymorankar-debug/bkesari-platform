@@ -161,6 +161,30 @@ Also not started: the alumni-outcomes module (§17).
 
 The original spec for this platform is a multi-month, national-scale system (50+ tables, national gov analytics, AI moderation, teacher value-add scoring, anti-manipulation ML, a full 12-document security/privacy test regime). Phase 1 was a **fully working, fully tested core vertical slice**. Phase 2 added the remaining dashboards, an admin panel, retaliation reporting, the Teacher Effectiveness Index, and a first pass at AI-assisted features. Phase 3 (this update) closed out nearly everything Phase 2 had marked deferred or partial: 2FA, a hard identity-access reason gate, a formal appeals workflow, analytics-snapshot infrastructure, a real notifications system, the TEI value-add component, account-level fraud flagging wired into a real review queue, admin role/permission management, and attempted real mail delivery. This file lists what's still deliberately left out, so it's never mistaken for "built but broken."
 
+## Phase 7 — Competitive exams
+
+200-question objective papers for Std 4 to 12, sat once against the server's clock. Marks sit on
+each option and are the question setter's choice: with four correct options at 1 mark each, 25%,
+50%, 75% and 100% correct earn 1, 2, 3 and 4 marks. A question never pays less than 0.
+
+Five screens: the setter (questions with topic, description and marks per option; afterwards every
+question and every student), the student, the parent (report cards on screen and by email), the
+teacher (topics by class and by student) and school management (every paper, class, topic and result).
+Students are listed by name everywhere and never ranked.
+
+Before real use:
+
+- **The scheduler must be running** (`DEPLOYMENT.md`). `exams:finish` runs every five minutes: it
+  marks papers whose time ran out with the page closed, and emails report cards still owed.
+- **Guardians need a confirmed email address.** Report cards go to no other address.
+- **A teacher must read each starter paper.** They are generated (`app/Support/StarterExam/`) and
+  arrive as drafts everywhere except the demo data.
+- **Ticking every option pays in full unless wrong options carry minus marks.** They default to 0,
+  as asked; the edit page tells the setter how many questions this affects.
+
+Not built: question images, papers in Indian languages, ranks or merit lists, holding back answers
+until every student has finished, and importing questions from a spreadsheet.
+
 ## Deferred entirely (not built, not stubbed)
 
 - **Real AI provider integration** — `AIAssistService` (category suggestion, duplicate detection across complaints/retaliation reports/schools, summarization, feedback-spike detection) is entirely rule-based/heuristic; no AI API key is configured for this environment (a deliberate choice — see "Decisions" below). The service is the intended integration seam — swapping in a real model call means editing that one class, not call sites.

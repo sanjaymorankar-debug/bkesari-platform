@@ -68,6 +68,12 @@ class DataRetention
             'basis' => 'Held under the stricter confidentiality tier; erasable on request, though a '
                 .'counsellor may hold their own professional obligations separately.',
         ],
+        'competitive_exams' => [
+            'label' => 'Competitive exam answers and marks',
+            'retention_years' => 3,
+            'erasable' => true,
+            'basis' => 'Kept so a family can look back over recent papers; of little use after that.',
+        ],
         'feedback' => [
             'label' => 'Ratings and feedback you submitted',
             'retention_years' => null,

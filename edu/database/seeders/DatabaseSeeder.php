@@ -37,6 +37,7 @@ class DatabaseSeeder extends Seeder
                 HealthSeeder::class,
                 BenchmarkReferenceSeeder::class,
             ]);
+            $this->callWith(CompetitiveExamSeeder::class, ['publish' => true]);
         });
     }
 }

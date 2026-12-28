@@ -69,6 +69,17 @@ Then:
 - **Verification** — as `district.pun@test.agtci.com`, "Open the verification queue". Nothing is
   verified until an officer ticks that they checked it.
 
+## Trying the competitive exams
+
+The demo data publishes a starter paper for each of Std 4 to 12.
+
+- As the **student** (Std 8): Dashboard → Competitive exams → Std 8 starter paper. One sitting only.
+- As the **teacher** or **school admin**: Dashboard → Competitive exams → copy a paper, change the
+  marks on an option, and see results by student and by question. "Topics and classes" shows every topic.
+- As the **school admin**: School dashboard → Exam results, for the whole school.
+- As the **parent**: Dashboard → Competitive exams, once the student has submitted. The report card is
+  also emailed (locally, to wherever `MAIL_MAILER` points).
+
 ## Trying the growth / career modules
 
 `parent@test.agtci.com` is seeded as the verified guardian of `student@test.agtci.com`, with consent
