@@ -70,6 +70,13 @@ function createHub({ db, env = process.env, log = console, envName = () => 'prod
     db, key: 'hub-admin', name: 'bkesari hub admin', base: '/admin', cookie: 'hub_admin_sid', cookiePath: '/',
     prefix: 'hub_admin_', allowSignUp: false, methods: ['password'], notify, tier: envName, log,
     builtinAdmins: { role: 'owner', env },
+    // Someone with full access on the bkesari ID needs no second sign-in here (D-052). Their id is from
+    // another table, so it is not passed on (`external`); the audit log names them by email.
+    resolveSession: async (req) => {
+      const u = id ? await id.currentUser(req) : null;
+      return u && u.role === 'owner'
+        ? { external: true, sessionId: null, csrf: u.csrf, user: { id: 0, email: u.email, name: u.name, role: 'owner', email_verified: true } } : null;
+    },
     secret: crypto.createHash('sha256').update(`admin|${secret}`).digest('hex'),
     accountLinks: [{ label: { en: 'Hub admin', mr: 'हब प्रशासन', hi: 'हब एडमिन' }, href: '/admin' }],
     hooks: {
@@ -107,7 +114,7 @@ function createHub({ db, env = process.env, log = console, envName = () => 'prod
   }
   const invalidate = () => { cache = { at: 0, tiles: null, announcement: null }; };
 
-  /** Is this request the owner's? For ATIP: a built-in administrator signed in to the bkesari ID, or a hub admin with the owner role. */
+  /** Is this request the owner's? For ATIP: someone with full access signed in to the bkesari ID, or a hub admin with the owner role. */
   async function isOwner(req) {
     if (id) {
       const u = await id.currentUser(req);
@@ -149,7 +156,8 @@ function createHub({ db, env = process.env, log = console, envName = () => 'prod
   }
 
   function readContact(body) {
-    const b = body || {};
+    // Without NUL characters, which PostgreSQL cannot store.
+    const b = Object.fromEntries(Object.entries(body || {}).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll('\0', '') : v]));
     const values = {
       name: String(b.name || '').trim().slice(0, 120),
       email: String(b.email || '').trim().slice(0, 254),
@@ -184,6 +192,24 @@ function createHub({ db, env = process.env, log = console, envName = () => 'prod
         isOwner: await isOwner(req),
       });
     }));
+    // Registering, the emailed links, and a forgotten password (D-052).
+    const idPage = (path, titleKey, render, { signedOut = false } = {}) => app.get(path, wrap(async (req, res) => {
+      if (signedOut && id && await id.currentUser(req)) return res.redirect(302, '/account');
+      const body = await render(req);
+      // The address may hold a one-time token: no other site, and no cache, gets to see it.
+      res.set('Referrer-Policy', 'no-referrer');
+      send(req, res, { title: `${pages.t(pages.langOf(req), titleKey)} — bkesari`, pathname: path, scripts: ['/shared/register.js'], body, isOwner: await isOwner(req) });
+      return undefined;
+    }));
+    const tokenOf = (req) => (/^[A-Za-z0-9_-]{20,100}$/.test(String(req.query.token || '')) ? String(req.query.token) : '');
+    idPage('/auth/register', 'reg.title', async () => (lang) => pages.register({ lang }), { signedOut: true });
+    idPage('/auth/confirm-email', 'reg.confirmTitle', async (req) => {
+      const token = tokenOf(req);
+      const pending = id && token ? await id.auth.pendingRegistration(token) : null;
+      return (lang) => pages.confirmEmail({ lang, pending, token });
+    });
+    idPage('/auth/forgot-password', 'reg.forgotTitle', async () => (lang) => pages.forgotPassword({ lang }));
+    idPage('/auth/reset-password', 'reg.resetTitle', async (req) => (lang) => pages.resetPassword({ lang, token: tokenOf(req) }));
     app.get('/access', (req, res) => res.redirect(302, '/account'));
     // The old key set: nothing verifies hub tokens any more.
     app.get('/.well-known/jwks.json', (req, res) => res.status(410).json({ keys: [], note: 'retired 3 Nov 2026' }));

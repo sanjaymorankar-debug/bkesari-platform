@@ -3,15 +3,18 @@
 This document is the contract for decision **D-039** (owner's decision, 17 Nov 2026). It supersedes the
 per-project sign-in rule of D-008/D-036 for *who a person is*. D-035 (an email code is not a way into an
 account set up by someone else) and D-036's built-in administrators (`smorankar`, `sonalimorankar`) stay.
+**D-052** (owner's decision, 28 Dec 2026) adds registering with a user ID and password, and full access for
+`HUB_OWNER_EMAILS`.
 All times shown to people are IST (UTC + 5:30).
 
 ## 1. Who you are: the hub
 
 | | |
 |---|---|
-| Account table | `users` in the hub database (`portal/sql/hub_schema.sql`): `id`, `email`, `name`, `picture`, `google_sub` (unique), `status` (`active` / `suspended` / `deleted`), `role` (`member`, `admin` for an address on `HUB_OWNER_EMAILS`, `owner` for the built-in administrators), `email_verified`, `created_at`, `last_login_at`, plus the columns `portal/project-auth.js` needs. |
+| Account table | `users` in the hub database (`portal/sql/hub_schema.sql`): `id`, `email`, `name`, `picture`, `google_sub` (unique), `status` (`active` / `suspended` / `deleted`), `username` (the user ID, unique, optional), `role` (`member`, or `owner` for the built-in administrators; a **confirmed** address on `HUB_OWNER_EMAILS` counts as `owner`, worked out on each request and never stored), `email_verified`, `created_at`, `last_login_at`, plus the columns `portal/project-auth.js` needs. |
 | Session | Cookie `bk_sid` on `Path=/`, `HttpOnly`, `Secure` (except plain-http localhost), `SameSite=Lax`. The database keeps only the SHA-256 of the token (`hub_sessions`). CSRF, rate limits, lockout and audit are `project-auth.js`'s. Sign-out, suspension and deletion take effect on the next request. |
-| Sign-in page | `/auth/sign-in?next=<path>`: **Continue with Google** first, then the email code; the built-in administrators type their username in the email field and get a password box. |
+| Sign-in page | `/auth/sign-in?next=<path>`: **Continue with Google** first, then user ID or email + password (the built-in administrators' username too), or the email code. |
+| Registering | `/auth/register`: user ID, email, password. The row waits in `hub_registrations` (password as bcrypt, token as SHA-256, 48 hours, five password tries); the emailed link opens `/auth/confirm-email`, where the password is typed again and only then is the account made, confirmed. So nobody can hold, or prepare a known password for, someone else's address. An address that already has an account gets the same answer on screen and an email that says so. `/auth/forgot-password` → `/auth/reset-password`; the user ID and password can be chosen or changed on `/account`. |
 | Google | `GET /auth/google/start?next=` → Google → `GET /auth/google/callback`. OpenID Connect, authorization code + PKCE (S256), `state` and `nonce`. The ID token's **signature is checked against Google's JWKS**, then `iss`, `aud`, `exp`, `nonce` and `email_verified = true`. The account is found by `google_sub`, else by email **only if that account's email is confirmed** (GoKesari's `allowDangerousEmailAccountLinking: false`), else created. |
 | Env | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (the same OAuth client as gokesari.com). Unset: Google is off, the button is hidden, the routes answer 404. |
 | Redirect URIs | `https://bkesari.com/auth/google/callback`, `https://test.bkesari.com/auth/google/callback`, `https://dev.bkesari.com/auth/google/callback` (JavaScript origins: the three hosts). |
@@ -25,7 +28,7 @@ Projects come from `hub_projects` (`visibility`, `roles`):
 |---|---|---|---|
 | Driving Simulator | `/driving-simulator/` | `open` | — |
 | Environmental Activities | `/environment/` | `open` | — |
-| ATIP | `/ATIP/` | `owner` (built-in administrators only, no request button) | owner |
+| ATIP | `/ATIP/` | `owner` (the built-in administrators and `HUB_OWNER_EMAILS` only, no request button) | owner |
 | LadWani | `/ladwani/` | `approval`, **two steps** | member, karta, operator, admin |
 | Education | `/edu/` | `approval` | parent, student, teacher, school_admin, admin |
 | TaskList | `/tasklist/` (`/tasks/` redirects) | `approval` | viewer, editor, owner |

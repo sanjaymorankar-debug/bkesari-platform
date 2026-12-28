@@ -102,7 +102,7 @@ safe to re-run.
 | `APP_ENV` | **`test` on test.bkesari.com, `prod` on bkesari.com** (`dev` on dev.bkesari.com). The hub can tell the tier from the host name without it, but LadWani reads only `APP_ENV`, and a blank one there counts as a local run. Only `dev` ever shows a sign-in code on screen, and only when no mail is set (D-029) |
 | `HUB_PROXY_SECRET` | **The same random value as `HUB_PROXY_SECRET` in this tier's Education `.env`** (`openssl rand -hex 32`, different per tier). The hub sends it with every request it forwards to Education, together with the visitor's address, so Education believes that address and nobody else's (D-038). **Since D-039 it also signs the `X-Bkesari-*` identity headers** the access gate gives LadWani (same process, reads the same variable) and Education: without it both ignore the bkesari ID and fall back to their own sign-in, while the hub still enforces access. Blank: Education trusts every proxy, as before, and a client can choose the address its rate limits count |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | **"Continue with Google" for the bkesari ID (D-039).** The same OAuth client as gokesari.com (GoKesari's `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`; those names are read too). Server environment only, never in the repository. Google Cloud Console → that client → **Authorized redirect URIs**: `https://bkesari.com/auth/google/callback`, `https://test.bkesari.com/auth/google/callback`, `https://dev.bkesari.com/auth/google/callback`; **Authorized JavaScript origins**: the three hosts. Either one blank: no Google button, the email code and the built-in administrators still work |
-| `HUB_OWNER_EMAILS` | comma-separated; default `agtcipl@gmail.com`. A **confirmed** address on it is the bkesari **admin**: decides access requests at `/admin/access`. It is also the hub admin's owner (below) |
+| `HUB_OWNER_EMAILS` | comma-separated; default `agtcipl@gmail.com`. A **confirmed** address on it has **full access** (D-052): the hub admin, ATIP, the top role in every project, and the decisions at `/admin/access`. The person registers or signs in like anyone else; the address opens nothing until they have confirmed it. Keep the addresses on the server, not in this public repository |
 | `HUB_ADMIN_NOTIFY_EMAILS` | optional, comma-separated: more addresses told about each new access request (the owners always are). Mail goes from the `MAIL_*` mailbox, `code@agtci.com` |
 | `MOBILE_APP_SCHEMES` | optional, comma-separated: app URL schemes, besides `in.bkesari.app` (the bkesari app, `mobile/bkesari/`), allowed to receive a sign-in code from `/mobile-auth/complete` |
 | `HUB_ADMIN_EMAIL`, `HUB_ADMIN_PASSWORD_HASH` | the first hub admin, made at start when there is none (bcrypt hash: `node -e "console.log(require('bcryptjs').hashSync(process.argv[1], 11))" 'the password'`). `HUB_ADMIN_PASSWORD` (plain) also works; remove it after the first start. An address on `HUB_OWNER_EMAILS` (default `agtcipl@gmail.com`) gets the owner role, which also opens `/ATIP/` |
@@ -958,7 +958,7 @@ admin's approval. The contract: `docs/design/bkesari-id.md`.
 
 | Piece | Where |
 |---|---|
-| Sign-in | `/auth/sign-in`: **Continue with Google** (`GOOGLE_CLIENT_ID`/`_SECRET`), the **email code**, or a built-in administrator's username + password. Session `bk_sid`, Path=/, HttpOnly, Secure, SameSite=Lax, 30 days; it never leaves the hub (the proxy drops it) |
+| Sign-in | `/auth/sign-in`: **Continue with Google** (`GOOGLE_CLIENT_ID`/`_SECRET`), a **user ID or email + password**, the **email code**, or a built-in administrator's username + password. Registering (D-052): `/auth/register` → the link emailed to the person → `/auth/confirm-email`, where the password is typed once more and the account is made; `/auth/forgot-password` → `/auth/reset-password`. Session `bk_sid`, Path=/, HttpOnly, Secure, SameSite=Lax, 30 days; it never leaves the hub (the proxy drops it) |
 | Accounts | the hub database: `users`, `hub_sessions`, `hub_otp_codes`, `hub_password_resets`, `hub_rate_limits`, `hub_auth_audit_log` |
 | Access | `hub_projects` (which projects need approval, their roles; LadWani `two_step`), `project_access` (grants), `access_requests`, `audit_log` (every decision) |
 | Asking | `/access/request?project=ladwani\|edu\|tasklist`: one pending request per project; a declined person may ask again after 24 hours |
@@ -1097,6 +1097,11 @@ sudo bash /tmp/update-bkesari.sh rollback            # if needed: back to the co
   `/var/www/bkesari/platform-prev-<commit>-<time>`; remove it after a few days.
 - It touches nothing of GoKesari's. It was rehearsed on 18 Nov 2026 on a copy of this layout:
   check, prepare, switch, rollback and switch again, and link with and without `--apply`.
+
+**The full-access admins and Google sign-in**, once: `sudo bash /tmp/update-bkesari.sh signin
+"<email>,<email>"`. It writes `HUB_OWNER_EMAILS` into `platform/.env`, copies GoKesari's Google
+OAuth client into it (GoKesari's settings are only read, and no secret is shown), keeps the old
+`.env` beside it and restarts the hub.
 
 **The bkesari ID's day-one linking** (Part 9), once, after the first switch to the bkesari ID
 release: `sudo bash /tmp/update-bkesari.sh link`, which is a dry run, then `... link --apply`.
