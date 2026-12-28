@@ -47,6 +47,16 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 - **History stays.** `/students/{id}/history` shows a student's years, classes, attendance, report cards and papers (`StudentHistoryService`). School exams, class reports and progress reports have a year selector. A student's account, or a teacher's who has classes, cannot be deleted (`User::keepsSchoolHistory`). Online exam records can be erased on a family's request only after the student has passed out: no school has them in a class, or, at a school with no classes here, the year they would finish Std 12 is over (`StudentHistoryService::isStudying`). Have this checked against the DPDP Act.
 - **Teach again:** a completed chapter can go on the teacher's list, with a note (`class_topics.revisit`). "Taught again" gives the
   class another short paper it has not had; each student's last answered paper counts in the reports.
+- **Question bank** (owner's decision, 28 Dec 2026; `QuestionBankService`, `exam/bank`): verified teachers and the team write questions by
+  chapter, one at a time or from a CSV template. One, several or no option is right; a question carries 1 mark for each right option or 1 to 5
+  in all; it is easy, medium or hard. **The team approves a teacher's question before any student gets it**, so teachers still set no papers.
+  A teacher sees only their own questions. A question a student has been given never changes; it can be taken out.
+- **A chapter with 5 approved questions needs no written paper:** when a class completes it, a short paper of up to 10 bank questions is made.
+- **Difficulty engine** (`DifficultyEngine`), in chapter papers and full papers: everyone starts at medium; two right in a row go a level up, a
+  wrong or empty answer goes one down and brings up to two more questions on the same part of the chapter, one level easier. A full paper
+  keeps its number of questions in each subject. An answer is final once the student moves on; an empty one can be filled later. Questions
+  never reached count as not answered. Students of one paper get different questions, so every report shows the level reached beside the marks.
+  The team can set a paper to the same questions for everyone instead, shuffled or in one order.
 - **Full papers:** school management sets one for a class between two times. Until then the standard can practise with it.
 - **Reports go out by themselves** (`exams:finish`, every five minutes) once nobody in the class can still be writing: short papers to
   the class's teachers, full papers also to management, students and guardians. Guardians get each report card by email.

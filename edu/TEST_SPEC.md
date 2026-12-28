@@ -362,6 +362,7 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-32 | One person has one voice about a teacher or school in 30 days; nothing shows below 5 people, nor a statement under 3; a teacher never reads the texts; older ratings are not shown to the school | `RatingsTest` |
 | EDU-CR-33 | A teacher completes chapters in the order the team confirmed and no other, in any order before that; a chapter taught again gives a paper the class has not had, or none | `SyllabusTest` |
 | EDU-CR-34 | A student's history (each year's class, attendance, report cards and papers) stays from the first class to the last and opens to the student, a guardian verified for them and the schools' own staff, each school its own part; an earlier year can be chosen for school exams, class reports and progress reports; no student, and no teacher with classes, can delete their account; online exam records are not erased on request until the student has passed out | `StudentHistoryTest` |
+| EDU-CR-35 | A teacher's question reaches no student before the team approves it, and a teacher reads no question but their own; marks follow the setter's choice (one, several or none right); the level follows the answers, a miss brings easier questions on the same part, unreached questions count as not answered, and reports use the questions each student was given | `QuestionBankTest` |
 
 ### R3 — change-area map
 
@@ -689,6 +690,8 @@ passed. S3d, S4, S5, S6 and S7 were **not** run on it.
 **Student history, 2026-12-28**: 852 tests (`StudentHistoryTest` 10), no migration. S3a SQLite 846 passed, 6 skipped; S3a PostgreSQL 850 passed, 1 skipped, 1 failed on the development Mac (`NeonReadinessTest`, prepared statements; passes on GitHub).
 
 **Online exam erasure waits for pass-out, 2026-12-28**: 854 tests (`StudentHistoryTest` 12), no migration. S3a SQLite 848 passed, 6 skipped; S3a PostgreSQL 852 passed, 1 skipped, 1 failed (the same `NeonReadinessTest` check, development Mac only).
+
+**Question bank and difficulty engine, 2026-12-28**: 897 tests (`QuestionBankTest` 43), 81 migrations. S3a SQLite 891 passed, 6 skipped; S3a PostgreSQL 895 passed, 1 skipped, 1 failed (the same `NeonReadinessTest`, on the development Mac only). S3b, the rollback and S3c's load of the regenerated `01_edu_schema.sql` passed. The template, approval and a whole adaptive paper were tried in Chromium at 1024 and 375 px.
 
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
