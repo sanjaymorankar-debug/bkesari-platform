@@ -21,6 +21,7 @@
 
 const crypto = require('crypto');
 const express = require('express');
+const { isReservedEmail } = require('./builtin-admins');
 
 const DECLINE_COOLDOWN_HOURS = 24;
 const TILE_TO_PROJECT = { education: 'edu' };
@@ -115,7 +116,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
     if (!notify.mail || !to) return;
     Promise.resolve(notify.mail(to, subject, text)).catch((err) => log.error(`access email to ${String(to).replace(/^(.).*@/, '$1***@')} failed:`, err.message));
   }
-  const siteOrigin = (req) => `${req && id.auth.plainLocal(req) ? 'http' : 'https'}://${(req && req.headers.host) || 'bkesari.com'}`;
+  const siteOrigin = (req) => (req ? id.auth.origin(req) : 'https://bkesari.com');
 
   /** The active grant for (user, project), or a top-role stand-in for the built-in administrators. */
   async function activeGrant(user, key) {
@@ -168,7 +169,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
       const at = utcMs(last.decided_at) + DECLINE_COOLDOWN_HOURS * 3600 * 1000;
       throw new AccessError(429, 'cooldown', `Your last request was declined. You can ask again after ${ist(new Date(at))}.`);
     }
-    const cleanNote = String(note || '').trim().slice(0, 500) || null;
+    const cleanNote = String(note || '').replaceAll('\0', '').trim().slice(0, 500) || null;
     let row;
     try {
       row = await db.get(`INSERT INTO access_requests (user_id, email, project_key, role_wanted, note) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
@@ -212,7 +213,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
   }
 
   async function decline(admin, requestId, reason, req) {
-    const why = String(reason || '').trim().slice(0, 500);
+    const why = String(reason || '').replaceAll('\0', '').trim().slice(0, 500);
     if (!why) throw new AccessError(400, 'reason', 'A reason is required to decline.');
     const r = await db.get(`UPDATE access_requests SET status = 'declined', decline_reason = $2, decided_by = $3, decided_at = now() AT TIME ZONE 'utc'
       WHERE id = $1 AND status = 'pending' RETURNING *`, [rowId(requestId), why, admin.email]);
@@ -225,7 +226,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
   }
 
   async function revoke(admin, grantId, reason, req) {
-    const why = String(reason || '').trim().slice(0, 500) || null;
+    const why = String(reason || '').replaceAll('\0', '').trim().slice(0, 500) || null;
     const g = await db.get(`UPDATE project_access SET status = 'revoked', revoked_at = now(), revoked_by = $2, revoke_reason = $3, updated_at = now()
       WHERE id = $1 AND status = 'active' RETURNING *`, [rowId(grantId), admin.email, why]);
     if (!g) throw new AccessError(404, 'grant', 'No such active access.');
@@ -269,7 +270,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
     if (!['active', 'suspended'].includes(status)) throw new AccessError(400, 'status', 'status must be active or suspended');
     const user = await userById(userId);
     if (!user) throw new AccessError(404, 'user', 'No such person.');
-    if (user.role === 'owner') throw new AccessError(403, 'owner', 'The built-in administrators cannot be suspended here.');
+    if (id.isOwnerAccount(user)) throw new AccessError(403, 'owner', 'An administrator with full access cannot be suspended here.');
     if (Number(user.id) === Number(admin.id)) throw new AccessError(403, 'self', 'You cannot suspend yourself.');
     await db.tx(async (q) => {
       await q.run('UPDATE users SET status = $2 WHERE id = $1', [user.id, status]);
@@ -291,9 +292,9 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
   const pendingCount = async () => Number((await db.get("SELECT count(*)::int AS n FROM access_requests WHERE status = 'pending' AND user_id ~ '^[0-9]+$'")).n);
 
   async function listUsers() {
-    const users = await db.all('SELECT id, email, name, role, status, created_at, last_login_at, google_sub IS NOT NULL AS google FROM users ORDER BY id DESC LIMIT 500');
+    const users = await db.all('SELECT id, email, username, email_verified, name, role, status, created_at, last_login_at, google_sub IS NOT NULL AS google FROM users ORDER BY id DESC LIMIT 500');
     const grants = await db.all("SELECT * FROM project_access WHERE user_id ~ '^[0-9]+$' ORDER BY project_key");
-    return users.map((u) => ({ ...u, grants: grants.filter((g) => g.user_id === String(u.id)) }));
+    return users.map((u) => ({ ...u, role: id.isOwnerAccount(u) ? 'owner' : 'member', grants: grants.filter((g) => g.user_id === String(u.id)) }));
   }
 
   /* ---------- the gate (contract §3) ---------- */
@@ -473,9 +474,10 @@ ${pages.crumbs(lang, t(lang, 'account.title'))}
 <ul class="k-statuslist" role="list">
 ${list.map((p) => `<li class="k-statusrow" data-project="${esc(PROJECT_ICON[p.key] || p.key)}">${pages.picon(PROJECT_ICON[p.key] || p.key)}
 <div><h3>${esc(p.name)}</h3><div class="k-statusrow__meta"><span class="k-chip ${STATE_CHIP[p.state] || ''}">${esc(label(p))}</span></div>
-${p.approvedBy ? `<p>${esc(t(lang, 'account.approvedBy'))}: ${esc(p.approvedBy)} · ${esc(ist(p.approvedAt))}</p>` : (p.owner ? `<p>${esc(t(lang, 'account.builtin'))}</p>` : '')}${p.reason ? `<p>${esc(p.reason)}</p>` : ''}</div>
+${p.approvedBy ? `<p>${esc(t(lang, 'account.approvedBy'))}: ${esc(p.approvedBy)} · ${esc(ist(p.approvedAt))}</p>` : (p.owner ? `<p>${esc(t(lang, isReservedEmail(user.email) ? 'account.builtin' : 'account.fullAccess'))}</p>` : '')}${p.reason ? `<p>${esc(p.reason)}</p>` : ''}</div>
 <div class="k-statusrow__action">${action(p)}</div></li>`).join('\n')}
 </ul>
+${isReservedEmail(user.email) ? '' : pages.signInDetails({ lang, user })}
 <h2 class="hub-h2-sm">${esc(t(lang, 'account.history'))}</h2>
 ${requests.length ? `<table class="k-table k-table--stack"><thead><tr><th>${esc(t(lang, 'account.when'))}</th><th>${esc(t(lang, 'account.project'))}</th><th>${esc(t(lang, 'access.role'))}</th><th>${esc(t(lang, 'account.status'))}</th></tr></thead><tbody>
 ${requests.map((r) => `<tr><td data-label="${esc(t(lang, 'account.when'))}">${esc(ist(r.created_at))}</td><td data-label="${esc(t(lang, 'account.project'))}">${esc(names[r.project_key] || r.project_key)}</td><td data-label="${esc(t(lang, 'access.role'))}">${esc(pages.roleName(lang, r.role_granted || r.role_wanted))}</td>
@@ -485,7 +487,7 @@ ${requests.map((r) => `<tr><td data-label="${esc(t(lang, 'account.when'))}">${es
 <form data-signout><button class="k-btn k-btn--ghost" type="button" data-signout-btn>${pages.ico('sign-out')}${esc(t(lang, 'id.signOut'))}</button></form></div>
 </div>`;
         },
-        scripts: ['/shared/access.js'],
+        scripts: ['/shared/access.js', '/shared/register.js'],
       });
     }));
 
@@ -533,13 +535,13 @@ ${reqs.map((r) => {
 </tbody></table>
 <h2>People</h2>
 <table class="k-table k-table--stack"><thead><tr><th>Person</th><th>Signed in</th><th>Access</th><th>Grant</th><th>Account</th></tr></thead><tbody>
-${users.map((u) => `<tr data-user="${Number(u.id)}"><td data-label="Person">${esc(u.name || '')}<br><span class="k-small">${esc(u.email)}</span>${u.role !== 'member' ? ` <span class="k-chip">${esc(u.role)}</span>` : ''}</td>
+${users.map((u) => `<tr data-user="${Number(u.id)}"><td data-label="Person">${esc(u.name || '')}<br><span class="k-small">${esc(u.email)}${u.username ? ` · ${esc(u.username)}` : ''}</span>${u.role !== 'member' ? ` <span class="k-chip">${esc(u.role)}</span>` : ''}</td>
 <td class="k-small" data-label="Signed in">${u.google ? 'Google · ' : ''}${esc(ist(u.last_login_at)) || '—'}</td>
 <td data-label="Access">${u.grants.map((g) => `<div class="k-row k-small" data-grant="${Number(g.id)}">${esc(byKey[g.project_key] ? byKey[g.project_key].name : g.project_key)}: ${g.status === 'active' ? `${byKey[g.project_key] ? roleSelect(byKey[g.project_key], g.role, 'data-grant-role') : esc(g.role)}
 <button class="k-btn k-btn--sm" type="button" data-change-role>Change</button><button class="k-btn k-btn--sm k-btn--secondary" type="button" data-revoke>Revoke</button>${byKey[g.project_key] && byKey[g.project_key].two_step ? ` <span class="k-chip">${g.project_state === 'verified' ? 'verified in project' : 'awaiting project'}</span>` : ''}` : `revoked ${esc(ist(g.revoked_at))}`}</div>`).join('') || '<span class="k-muted">none</span>'}</td>
 <td data-label="Grant"><div class="k-row"><select class="k-select k-input--sm" data-grant-project aria-label="Project">${approvalProjects.map((p) => `<option value="${esc(p.key)}" data-roles="${esc(rolesOf(p).join(','))}">${esc(p.name)}</option>`).join('')}</select>
 <input class="k-input k-input--sm" data-grant-new-role placeholder="role" aria-label="Role" value="${esc(rolesOf(approvalProjects[0] || { roles: '' })[0] || '')}"><button class="k-btn k-btn--sm" type="button" data-grant-btn>Grant</button></div></td>
-<td data-label="Account">${u.role === 'owner' ? 'built-in' : `${esc(u.status)} <button class="k-btn k-btn--sm k-btn--secondary" type="button" data-status="${u.status === 'suspended' ? 'active' : 'suspended'}">${u.status === 'suspended' ? 'Restore' : 'Suspend'}</button>`}</td></tr>`).join('')}
+<td data-label="Account">${u.role === 'owner' ? 'full access' : `${esc(u.status)} <button class="k-btn k-btn--sm k-btn--secondary" type="button" data-status="${u.status === 'suspended' ? 'active' : 'suspended'}">${u.status === 'suspended' ? 'Restore' : 'Suspend'}</button>`}</td></tr>`).join('')}
 </tbody></table></div>`,
       });
     }));

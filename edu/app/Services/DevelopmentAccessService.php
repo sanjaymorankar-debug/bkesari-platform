@@ -2,11 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\ClassEnrolment;
+use App\Models\ClassTeaching;
 use App\Models\ParentSchoolRelationship;
 use App\Models\SchoolStaff;
 use App\Models\StudentSchoolRelationship;
 use App\Models\TeacherSchoolRelationship;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Spec section 20's access matrix for capability, growth, career and
@@ -20,13 +23,11 @@ use App\Models\User;
  * government aggregate and anonymised access only, and the way to guarantee
  * that is to give the individual-record path no officer branch at all.
  *
- * Known approximation, stated plainly: this build has no class-roster or
- * teacher-to-student subject linkage, so "their students" resolves to
- * "students with a verified enrolment at a school where this teacher is
- * verified". That is wider than the spec's per-subject, per-period intent.
- * It is the same school+subject proxy already documented for the Teacher
- * Effectiveness Index, and it tightens automatically once real rosters exist —
- * see STUDENT_GROWTH_FRAMEWORK.md.
+ * "Their students" follows the class rosters of the school ERP: once a child
+ * is in a class, only the teachers of that class, and staff assigned to the
+ * school (management, mentors), are "their" staff. A child the school has not
+ * put in a class yet still resolves to every verified teacher at the school,
+ * so a school that does not use classes loses nothing.
  */
 class DevelopmentAccessService
 {
@@ -77,6 +78,7 @@ class DevelopmentAccessService
         }
 
         return $this->staffsSchool($viewer, $schoolId)
+            && $this->sharesSchoolWith($viewer, $studentUserId)
             && $this->studentIsEnrolledAt($studentUserId, $schoolId);
     }
 
@@ -89,6 +91,7 @@ class DevelopmentAccessService
     {
         return $this->consent->hasConsent($studentUserId, 'capability_growth')
             && $this->staffsSchool($viewer, $schoolId)
+            && $this->sharesSchoolWith($viewer, $studentUserId)
             && $this->studentIsEnrolledAt($studentUserId, $schoolId);
     }
 
@@ -108,15 +111,10 @@ class DevelopmentAccessService
      */
     public function accessibleStudentIds(User $staff): array
     {
-        $schoolIds = $this->schoolIdsFor($staff);
-
-        if ($schoolIds === []) {
-            return [];
-        }
-
         return StudentSchoolRelationship::query()
-            ->whereIn('school_id', $schoolIds)
+            ->whereIn('school_id', $this->schoolIdsFor($staff))
             ->where('status', 'verified')
+            ->tap(fn (Builder $query) => $this->limitToOwnClasses($query, $staff))
             ->pluck('user_id')
             ->unique()
             ->values()
@@ -143,17 +141,28 @@ class DevelopmentAccessService
 
     private function sharesSchoolWith(User $staff, int $studentUserId): bool
     {
-        $schoolIds = $this->schoolIdsFor($staff);
-
-        if ($schoolIds === []) {
-            return false;
-        }
-
         return StudentSchoolRelationship::query()
             ->where('user_id', $studentUserId)
             ->where('status', 'verified')
-            ->whereIn('school_id', $schoolIds)
+            ->whereIn('school_id', $this->schoolIdsFor($staff))
+            ->tap(fn (Builder $query) => $this->limitToOwnClasses($query, $staff))
             ->exists();
+    }
+
+    /** Narrows a teacher's reach to the classes they teach, where the child is in one. */
+    private function limitToOwnClasses(Builder $links, User $staff): void
+    {
+        $assigned = SchoolStaff::where('user_id', $staff->id)->pluck('school_id');
+        $current = fn (Builder $q) => $q->from('class_enrolments')->whereColumn('class_enrolments.student_user_id', 'student_school_relationships.user_id')
+            ->whereColumn('class_enrolments.school_id', 'student_school_relationships.school_id')->whereNull('class_enrolments.ended_on');
+
+        $links->where(fn (Builder $q) => $q->whereIn('school_id', $assigned)
+            ->orWhereNotExists(ClassEnrolment::query()->tap($current)->selectRaw('1'))
+            ->orWhereExists(ClassEnrolment::query()->tap($current)->selectRaw('1')
+                ->join('school_classes', 'school_classes.id', '=', 'class_enrolments.school_class_id')
+                ->where(fn (Builder $c) => $c->where('school_classes.class_teacher_user_id', $staff->id)
+                    ->orWhereExists(ClassTeaching::query()->selectRaw('1')->whereColumn('class_teachings.school_class_id', 'school_classes.id')
+                        ->where('class_teachings.teacher_user_id', $staff->id)))));
     }
 
     private function studentIsEnrolledAt(int $studentUserId, int $schoolId): bool

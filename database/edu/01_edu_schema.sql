@@ -1,7 +1,8 @@
--- Education (Laravel) database for PostgreSQL: all 80 tables + the migrations log.
+-- Education (Laravel) database for PostgreSQL: all 99 tables + the migrations log.
 -- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, users.mobile 2026-11-03;
 -- verification attribution columns added 2026-11-04; users.hub_role 2026-11-17; competitive exams
--- 2026-12-27, exam topics and report cards 2026-12-28) from the 73 migrations in
+-- 2026-12-27, exam topics and report cards, and the
+-- school ERP 2026-12-28) from the 77 migrations in
 -- edu/database/migrations, run with
 -- `php artisan migrate` on PostgreSQL 16 and dumped with `pg_dump --schema-only --no-owner
 -- --no-privileges`. It is therefore exactly what the app's own migrations create on
@@ -1484,6 +1485,7 @@ CREATE TABLE public.invitations (
     accepted_at timestamp(0) without time zone,
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
+    student_user_id bigint,
     CONSTRAINT invitations_role_check CHECK (((role)::text = ANY ((ARRAY['parent'::character varying, 'student'::character varying, 'teacher'::character varying])::text[]))),
     CONSTRAINT invitations_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'revoked'::character varying])::text[])))
 );
@@ -2232,6 +2234,9 @@ CREATE TABLE public.schools (
     udise_verified_by_user_id bigint,
     recognition_verified_at timestamp(0) without time zone,
     recognition_verified_by_user_id bigint,
+    working_days character varying(13) DEFAULT '1,2,3,4,5,6'::character varying NOT NULL,
+    min_attendance smallint DEFAULT '75'::smallint NOT NULL,
+    periods_per_day smallint DEFAULT '8'::smallint NOT NULL,
     CONSTRAINT schools_board_check CHECK (((board)::text = ANY ((ARRAY['CBSE'::character varying, 'ICSE'::character varying, 'STATE'::character varying, 'IB'::character varying, 'OTHER'::character varying])::text[]))),
     CONSTRAINT schools_management_type_check CHECK (((management_type)::text = ANY ((ARRAY['government'::character varying, 'aided'::character varying, 'private'::character varying, 'international'::character varying])::text[]))),
     CONSTRAINT schools_recognition_status_check CHECK (((recognition_status)::text = ANY ((ARRAY['verified'::character varying, 'pending'::character varying, 'under_review'::character varying])::text[])))
@@ -2407,6 +2412,7 @@ CREATE TABLE public.student_school_relationships (
     updated_at timestamp(0) without time zone,
     decided_at timestamp(0) without time zone,
     decided_by_user_id bigint,
+    admission_no character varying(30),
     CONSTRAINT student_school_relationships_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'verified'::character varying, 'rejected'::character varying])::text[])))
 );
 
@@ -2638,7 +2644,9 @@ CREATE TABLE public.users (
     updated_at timestamp(0) without time zone,
     hub_user_id character varying(80),
     mobile character varying(16),
-    hub_role character varying(64)
+    hub_role character varying(64),
+    managed_by_school_id bigint,
+    password_change_required boolean DEFAULT false NOT NULL
 );
 
 --
@@ -5433,6 +5441,880 @@ ALTER TABLE ONLY public.wellbeing_concerns
 -- PostgreSQL database dump complete
 --
 
+-- ---------- School ERP (migrations 74 and 75, added 2026-12-28) ----------
+
+-- Name: attendance_marks; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.attendance_marks (
+    id bigint NOT NULL,
+    attendance_sheet_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    mark character varying(255) NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT attendance_marks_mark_check CHECK (((mark)::text = ANY ((ARRAY['present'::character varying, 'late'::character varying, 'absent'::character varying, 'leave'::character varying])::text[])))
+);
+
+-- Name: attendance_sheets; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.attendance_sheets (
+    id bigint NOT NULL,
+    school_class_id bigint NOT NULL,
+    day date NOT NULL,
+    taken_by_user_id bigint,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: class_enrolments; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.class_enrolments (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    school_class_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    roll_no smallint NOT NULL,
+    started_on date NOT NULL,
+    ended_on date,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: class_teachings; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.class_teachings (
+    id bigint NOT NULL,
+    school_class_id bigint NOT NULL,
+    school_subject_id bigint NOT NULL,
+    teacher_user_id bigint NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_classes; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_classes (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    school_year_id bigint NOT NULL,
+    name character varying(20) NOT NULL,
+    division character varying(10) DEFAULT 'A'::character varying NOT NULL,
+    seats smallint DEFAULT '40'::smallint NOT NULL,
+    class_teacher_user_id bigint,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_exam_marks; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_exam_marks (
+    id bigint NOT NULL,
+    school_exam_paper_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    scores json NOT NULL,
+    entered_by_user_id bigint,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_exam_papers; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_exam_papers (
+    id bigint NOT NULL,
+    school_exam_id bigint NOT NULL,
+    school_subject_id bigint NOT NULL,
+    rule json NOT NULL,
+    day date,
+    status character varying(255) DEFAULT 'draft'::character varying NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT school_exam_papers_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'sent'::character varying])::text[])))
+);
+
+-- Name: school_exam_remarks; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_exam_remarks (
+    id bigint NOT NULL,
+    school_exam_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    remark character varying(400) NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_exams; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_exams (
+    id bigint NOT NULL,
+    school_class_id bigint NOT NULL,
+    name character varying(80) NOT NULL,
+    status character varying(255) DEFAULT 'draft'::character varying NOT NULL,
+    created_by_user_id bigint,
+    published_by_user_id bigint,
+    published_at timestamp(0) without time zone,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    checked_by_user_id bigint,
+    checked_at timestamp(0) without time zone,
+    CONSTRAINT school_exams_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'published'::character varying])::text[])))
+);
+
+-- Name: school_holidays; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_holidays (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    day date NOT NULL,
+    name character varying(100) NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_mark_corrections; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_mark_corrections (
+    id bigint NOT NULL,
+    school_exam_paper_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    scores json NOT NULL,
+    reason character varying(300) NOT NULL,
+    status character varying(255) DEFAULT 'waiting'::character varying NOT NULL,
+    asked_by_user_id bigint,
+    decided_by_user_id bigint,
+    decided_at timestamp(0) without time zone,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT school_mark_corrections_status_check CHECK (((status)::text = ANY ((ARRAY['waiting'::character varying, 'approved'::character varying, 'refused'::character varying])::text[])))
+);
+
+-- Name: school_report_cards; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_report_cards (
+    id bigint NOT NULL,
+    school_exam_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    version smallint DEFAULT '1'::smallint NOT NULL,
+    body json NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_subjects; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_subjects (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    name character varying(80) NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_years; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_years (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    name character varying(20) NOT NULL,
+    starts_on date NOT NULL,
+    ends_on date NOT NULL,
+    is_current boolean DEFAULT false NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: student_leave_requests; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.student_leave_requests (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    from_day date NOT NULL,
+    to_day date NOT NULL,
+    reason character varying(500) NOT NULL,
+    status character varying(255) DEFAULT 'waiting'::character varying NOT NULL,
+    asked_by_user_id bigint,
+    decided_by_user_id bigint,
+    decided_at timestamp(0) without time zone,
+    decision_note character varying(300),
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT student_leave_requests_status_check CHECK (((status)::text = ANY ((ARRAY['waiting'::character varying, 'approved'::character varying, 'refused'::character varying, 'cancelled'::character varying])::text[])))
+);
+
+-- Name: attendance_marks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.attendance_marks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: attendance_sheets_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.attendance_sheets_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: class_enrolments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.class_enrolments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: class_teachings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.class_teachings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_classes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_classes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_exam_marks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_exam_marks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_exam_papers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_exam_papers_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_exam_remarks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_exam_remarks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_exams_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_exams_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_holidays_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_holidays_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_mark_corrections_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_mark_corrections_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_report_cards_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_report_cards_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_subjects_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_subjects_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_years_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_years_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: student_leave_requests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.student_leave_requests_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: attendance_marks_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.attendance_marks_id_seq OWNED BY public.attendance_marks.id;
+
+-- Name: attendance_sheets_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.attendance_sheets_id_seq OWNED BY public.attendance_sheets.id;
+
+-- Name: class_enrolments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.class_enrolments_id_seq OWNED BY public.class_enrolments.id;
+
+-- Name: class_teachings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.class_teachings_id_seq OWNED BY public.class_teachings.id;
+
+-- Name: school_classes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_classes_id_seq OWNED BY public.school_classes.id;
+
+-- Name: school_exam_marks_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_exam_marks_id_seq OWNED BY public.school_exam_marks.id;
+
+-- Name: school_exam_papers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_exam_papers_id_seq OWNED BY public.school_exam_papers.id;
+
+-- Name: school_exam_remarks_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_exam_remarks_id_seq OWNED BY public.school_exam_remarks.id;
+
+-- Name: school_exams_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_exams_id_seq OWNED BY public.school_exams.id;
+
+-- Name: school_holidays_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_holidays_id_seq OWNED BY public.school_holidays.id;
+
+-- Name: school_mark_corrections_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_mark_corrections_id_seq OWNED BY public.school_mark_corrections.id;
+
+-- Name: school_report_cards_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_report_cards_id_seq OWNED BY public.school_report_cards.id;
+
+-- Name: school_subjects_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_subjects_id_seq OWNED BY public.school_subjects.id;
+
+-- Name: school_years_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_years_id_seq OWNED BY public.school_years.id;
+
+-- Name: student_leave_requests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.student_leave_requests_id_seq OWNED BY public.student_leave_requests.id;
+
+-- Name: attendance_marks id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_marks ALTER COLUMN id SET DEFAULT nextval('public.attendance_marks_id_seq'::regclass);
+
+-- Name: attendance_sheets id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_sheets ALTER COLUMN id SET DEFAULT nextval('public.attendance_sheets_id_seq'::regclass);
+
+-- Name: class_enrolments id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_enrolments ALTER COLUMN id SET DEFAULT nextval('public.class_enrolments_id_seq'::regclass);
+
+-- Name: class_teachings id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_teachings ALTER COLUMN id SET DEFAULT nextval('public.class_teachings_id_seq'::regclass);
+
+-- Name: school_classes id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_classes ALTER COLUMN id SET DEFAULT nextval('public.school_classes_id_seq'::regclass);
+
+-- Name: school_exam_marks id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_marks ALTER COLUMN id SET DEFAULT nextval('public.school_exam_marks_id_seq'::regclass);
+
+-- Name: school_exam_papers id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_papers ALTER COLUMN id SET DEFAULT nextval('public.school_exam_papers_id_seq'::regclass);
+
+-- Name: school_exam_remarks id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_remarks ALTER COLUMN id SET DEFAULT nextval('public.school_exam_remarks_id_seq'::regclass);
+
+-- Name: school_exams id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exams ALTER COLUMN id SET DEFAULT nextval('public.school_exams_id_seq'::regclass);
+
+-- Name: school_holidays id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_holidays ALTER COLUMN id SET DEFAULT nextval('public.school_holidays_id_seq'::regclass);
+
+-- Name: school_mark_corrections id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_mark_corrections ALTER COLUMN id SET DEFAULT nextval('public.school_mark_corrections_id_seq'::regclass);
+
+-- Name: school_report_cards id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_report_cards ALTER COLUMN id SET DEFAULT nextval('public.school_report_cards_id_seq'::regclass);
+
+-- Name: school_subjects id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_subjects ALTER COLUMN id SET DEFAULT nextval('public.school_subjects_id_seq'::regclass);
+
+-- Name: school_years id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_years ALTER COLUMN id SET DEFAULT nextval('public.school_years_id_seq'::regclass);
+
+-- Name: student_leave_requests id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.student_leave_requests ALTER COLUMN id SET DEFAULT nextval('public.student_leave_requests_id_seq'::regclass);
+
+-- Name: attendance_marks attendance_marks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_marks
+    ADD CONSTRAINT attendance_marks_pkey PRIMARY KEY (id);
+
+-- Name: attendance_marks attendance_marks_student_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_marks
+    ADD CONSTRAINT attendance_marks_student_unique UNIQUE (attendance_sheet_id, student_user_id);
+
+-- Name: attendance_sheets attendance_sheets_day_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_sheets
+    ADD CONSTRAINT attendance_sheets_day_unique UNIQUE (school_class_id, day);
+
+-- Name: attendance_sheets attendance_sheets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_sheets
+    ADD CONSTRAINT attendance_sheets_pkey PRIMARY KEY (id);
+
+-- Name: class_enrolments class_enrolments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_enrolments
+    ADD CONSTRAINT class_enrolments_pkey PRIMARY KEY (id);
+
+-- Name: class_teachings class_teachings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_teachings
+    ADD CONSTRAINT class_teachings_pkey PRIMARY KEY (id);
+
+-- Name: class_teachings class_teachings_subject_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_teachings
+    ADD CONSTRAINT class_teachings_subject_unique UNIQUE (school_class_id, school_subject_id);
+
+-- Name: school_classes school_classes_name_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_classes
+    ADD CONSTRAINT school_classes_name_unique UNIQUE (school_year_id, name, division);
+
+-- Name: school_classes school_classes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_classes
+    ADD CONSTRAINT school_classes_pkey PRIMARY KEY (id);
+
+-- Name: school_exam_marks school_exam_marks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_marks
+    ADD CONSTRAINT school_exam_marks_pkey PRIMARY KEY (id);
+
+-- Name: school_exam_marks school_exam_marks_student_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_marks
+    ADD CONSTRAINT school_exam_marks_student_unique UNIQUE (school_exam_paper_id, student_user_id);
+
+-- Name: school_exam_papers school_exam_papers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_papers
+    ADD CONSTRAINT school_exam_papers_pkey PRIMARY KEY (id);
+
+-- Name: school_exam_papers school_exam_papers_subject_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_papers
+    ADD CONSTRAINT school_exam_papers_subject_unique UNIQUE (school_exam_id, school_subject_id);
+
+-- Name: school_exam_remarks school_exam_remarks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_remarks
+    ADD CONSTRAINT school_exam_remarks_pkey PRIMARY KEY (id);
+
+-- Name: school_exam_remarks school_exam_remarks_student_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_remarks
+    ADD CONSTRAINT school_exam_remarks_student_unique UNIQUE (school_exam_id, student_user_id);
+
+-- Name: school_exams school_exams_name_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exams
+    ADD CONSTRAINT school_exams_name_unique UNIQUE (school_class_id, name);
+
+-- Name: school_exams school_exams_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exams
+    ADD CONSTRAINT school_exams_pkey PRIMARY KEY (id);
+
+-- Name: school_holidays school_holidays_day_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_holidays
+    ADD CONSTRAINT school_holidays_day_unique UNIQUE (school_id, day);
+
+-- Name: school_holidays school_holidays_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_holidays
+    ADD CONSTRAINT school_holidays_pkey PRIMARY KEY (id);
+
+-- Name: school_mark_corrections school_mark_corrections_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_mark_corrections
+    ADD CONSTRAINT school_mark_corrections_pkey PRIMARY KEY (id);
+
+-- Name: school_report_cards school_report_cards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_report_cards
+    ADD CONSTRAINT school_report_cards_pkey PRIMARY KEY (id);
+
+-- Name: school_report_cards school_report_cards_version_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_report_cards
+    ADD CONSTRAINT school_report_cards_version_unique UNIQUE (school_exam_id, student_user_id, version);
+
+-- Name: school_subjects school_subjects_name_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_subjects
+    ADD CONSTRAINT school_subjects_name_unique UNIQUE (school_id, name);
+
+-- Name: school_subjects school_subjects_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_subjects
+    ADD CONSTRAINT school_subjects_pkey PRIMARY KEY (id);
+
+-- Name: school_years school_years_name_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_years
+    ADD CONSTRAINT school_years_name_unique UNIQUE (school_id, name);
+
+-- Name: school_years school_years_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_years
+    ADD CONSTRAINT school_years_pkey PRIMARY KEY (id);
+
+-- Name: student_leave_requests student_leave_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.student_leave_requests
+    ADD CONSTRAINT student_leave_requests_pkey PRIMARY KEY (id);
+
+-- Name: attendance_marks_student_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX attendance_marks_student_idx ON public.attendance_marks USING btree (student_user_id);
+
+-- Name: class_enrolments_one_current; Type: INDEX; Schema: public; Owner: -
+CREATE UNIQUE INDEX class_enrolments_one_current ON public.class_enrolments USING btree (school_id, student_user_id) WHERE (ended_on IS NULL);
+
+-- Name: class_enrolments_one_roll; Type: INDEX; Schema: public; Owner: -
+CREATE UNIQUE INDEX class_enrolments_one_roll ON public.class_enrolments USING btree (school_class_id, roll_no) WHERE (ended_on IS NULL);
+
+-- Name: class_enrolments_student_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX class_enrolments_student_idx ON public.class_enrolments USING btree (student_user_id, ended_on);
+
+-- Name: class_teachings_teacher_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX class_teachings_teacher_idx ON public.class_teachings USING btree (teacher_user_id);
+
+-- Name: school_classes_teacher_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX school_classes_teacher_idx ON public.school_classes USING btree (class_teacher_user_id);
+
+-- Name: school_mark_corrections_one_waiting; Type: INDEX; Schema: public; Owner: -
+CREATE UNIQUE INDEX school_mark_corrections_one_waiting ON public.school_mark_corrections USING btree (school_exam_paper_id, student_user_id) WHERE ((status)::text = 'waiting'::text);
+
+-- Name: school_report_cards_student_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX school_report_cards_student_idx ON public.school_report_cards USING btree (student_user_id);
+
+-- Name: school_years_one_current; Type: INDEX; Schema: public; Owner: -
+CREATE UNIQUE INDEX school_years_one_current ON public.school_years USING btree (school_id) WHERE is_current;
+
+-- Name: student_leave_requests_queue_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX student_leave_requests_queue_idx ON public.student_leave_requests USING btree (school_id, status);
+
+-- Name: student_leave_requests_student_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX student_leave_requests_student_idx ON public.student_leave_requests USING btree (student_user_id, from_day);
+
+-- Name: attendance_marks attendance_marks_attendance_sheet_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_marks
+    ADD CONSTRAINT attendance_marks_attendance_sheet_id_foreign FOREIGN KEY (attendance_sheet_id) REFERENCES public.attendance_sheets(id) ON DELETE CASCADE;
+
+-- Name: attendance_marks attendance_marks_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_marks
+    ADD CONSTRAINT attendance_marks_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: attendance_sheets attendance_sheets_school_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_sheets
+    ADD CONSTRAINT attendance_sheets_school_class_id_foreign FOREIGN KEY (school_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: attendance_sheets attendance_sheets_taken_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.attendance_sheets
+    ADD CONSTRAINT attendance_sheets_taken_by_user_id_foreign FOREIGN KEY (taken_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: class_enrolments class_enrolments_school_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_enrolments
+    ADD CONSTRAINT class_enrolments_school_class_id_foreign FOREIGN KEY (school_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: class_enrolments class_enrolments_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_enrolments
+    ADD CONSTRAINT class_enrolments_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: class_enrolments class_enrolments_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_enrolments
+    ADD CONSTRAINT class_enrolments_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: class_teachings class_teachings_school_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_teachings
+    ADD CONSTRAINT class_teachings_school_class_id_foreign FOREIGN KEY (school_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: class_teachings class_teachings_school_subject_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_teachings
+    ADD CONSTRAINT class_teachings_school_subject_id_foreign FOREIGN KEY (school_subject_id) REFERENCES public.school_subjects(id) ON DELETE CASCADE;
+
+-- Name: class_teachings class_teachings_teacher_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.class_teachings
+    ADD CONSTRAINT class_teachings_teacher_user_id_foreign FOREIGN KEY (teacher_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_classes school_classes_class_teacher_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_classes
+    ADD CONSTRAINT school_classes_class_teacher_user_id_foreign FOREIGN KEY (class_teacher_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: school_classes school_classes_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_classes
+    ADD CONSTRAINT school_classes_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: school_classes school_classes_school_year_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_classes
+    ADD CONSTRAINT school_classes_school_year_id_foreign FOREIGN KEY (school_year_id) REFERENCES public.school_years(id) ON DELETE CASCADE;
+
+-- Name: school_exam_marks school_exam_marks_entered_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_marks
+    ADD CONSTRAINT school_exam_marks_entered_by_user_id_foreign FOREIGN KEY (entered_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: school_exam_marks school_exam_marks_school_exam_paper_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_marks
+    ADD CONSTRAINT school_exam_marks_school_exam_paper_id_foreign FOREIGN KEY (school_exam_paper_id) REFERENCES public.school_exam_papers(id) ON DELETE CASCADE;
+
+-- Name: school_exam_marks school_exam_marks_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_marks
+    ADD CONSTRAINT school_exam_marks_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_exam_papers school_exam_papers_school_exam_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_papers
+    ADD CONSTRAINT school_exam_papers_school_exam_id_foreign FOREIGN KEY (school_exam_id) REFERENCES public.school_exams(id) ON DELETE CASCADE;
+
+-- Name: school_exam_papers school_exam_papers_school_subject_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_papers
+    ADD CONSTRAINT school_exam_papers_school_subject_id_foreign FOREIGN KEY (school_subject_id) REFERENCES public.school_subjects(id) ON DELETE CASCADE;
+
+-- Name: school_exam_remarks school_exam_remarks_school_exam_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_remarks
+    ADD CONSTRAINT school_exam_remarks_school_exam_id_foreign FOREIGN KEY (school_exam_id) REFERENCES public.school_exams(id) ON DELETE CASCADE;
+
+-- Name: school_exam_remarks school_exam_remarks_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exam_remarks
+    ADD CONSTRAINT school_exam_remarks_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_exams school_exams_created_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exams
+    ADD CONSTRAINT school_exams_created_by_user_id_foreign FOREIGN KEY (created_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: school_exams school_exams_published_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exams
+    ADD CONSTRAINT school_exams_published_by_user_id_foreign FOREIGN KEY (published_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: school_exams school_exams_school_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_exams
+    ADD CONSTRAINT school_exams_school_class_id_foreign FOREIGN KEY (school_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: school_holidays school_holidays_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_holidays
+    ADD CONSTRAINT school_holidays_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: school_mark_corrections school_mark_corrections_asked_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_mark_corrections
+    ADD CONSTRAINT school_mark_corrections_asked_by_user_id_foreign FOREIGN KEY (asked_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: school_mark_corrections school_mark_corrections_decided_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_mark_corrections
+    ADD CONSTRAINT school_mark_corrections_decided_by_user_id_foreign FOREIGN KEY (decided_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: school_mark_corrections school_mark_corrections_school_exam_paper_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_mark_corrections
+    ADD CONSTRAINT school_mark_corrections_school_exam_paper_id_foreign FOREIGN KEY (school_exam_paper_id) REFERENCES public.school_exam_papers(id) ON DELETE CASCADE;
+
+-- Name: school_mark_corrections school_mark_corrections_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_mark_corrections
+    ADD CONSTRAINT school_mark_corrections_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_report_cards school_report_cards_school_exam_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_report_cards
+    ADD CONSTRAINT school_report_cards_school_exam_id_foreign FOREIGN KEY (school_exam_id) REFERENCES public.school_exams(id) ON DELETE CASCADE;
+
+-- Name: school_report_cards school_report_cards_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_report_cards
+    ADD CONSTRAINT school_report_cards_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_subjects school_subjects_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_subjects
+    ADD CONSTRAINT school_subjects_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: school_years school_years_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_years
+    ADD CONSTRAINT school_years_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: student_leave_requests student_leave_requests_asked_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.student_leave_requests
+    ADD CONSTRAINT student_leave_requests_asked_by_user_id_foreign FOREIGN KEY (asked_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: student_leave_requests student_leave_requests_decided_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.student_leave_requests
+    ADD CONSTRAINT student_leave_requests_decided_by_user_id_foreign FOREIGN KEY (decided_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: student_leave_requests student_leave_requests_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.student_leave_requests
+    ADD CONSTRAINT student_leave_requests_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: student_leave_requests student_leave_requests_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.student_leave_requests
+    ADD CONSTRAINT student_leave_requests_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+-- ---------- School ERP, office (migration 76, added 2026-12-28) ----------
+
+-- Name: school_notice_reads; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_notice_reads (
+    id bigint NOT NULL,
+    school_notice_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_notices; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_notices (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    title character varying(120) NOT NULL,
+    body text NOT NULL,
+    audience character varying(255) NOT NULL,
+    school_class_id bigint,
+    show_from date NOT NULL,
+    written_by_user_id bigint,
+    withdrawn_at timestamp(0) without time zone,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT school_notices_audience_check CHECK (((audience)::text = ANY ((ARRAY['all'::character varying, 'staff'::character varying, 'families'::character varying, 'class'::character varying])::text[])))
+);
+
+-- Name: school_year_moves; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_year_moves (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    to_class_id bigint,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: timetable_lessons; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.timetable_lessons (
+    id bigint NOT NULL,
+    school_class_id bigint NOT NULL,
+    class_teaching_id bigint NOT NULL,
+    weekday smallint NOT NULL,
+    period smallint NOT NULL,
+    room character varying(40),
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_notice_reads_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_notice_reads_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_notices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_notices_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_year_moves_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_year_moves_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: timetable_lessons_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.timetable_lessons_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_notice_reads_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_notice_reads_id_seq OWNED BY public.school_notice_reads.id;
+
+-- Name: school_notices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_notices_id_seq OWNED BY public.school_notices.id;
+
+-- Name: school_year_moves_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_year_moves_id_seq OWNED BY public.school_year_moves.id;
+
+-- Name: timetable_lessons_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.timetable_lessons_id_seq OWNED BY public.timetable_lessons.id;
+
+-- Name: school_notice_reads id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads ALTER COLUMN id SET DEFAULT nextval('public.school_notice_reads_id_seq'::regclass);
+
+-- Name: school_notices id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices ALTER COLUMN id SET DEFAULT nextval('public.school_notices_id_seq'::regclass);
+
+-- Name: school_year_moves id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves ALTER COLUMN id SET DEFAULT nextval('public.school_year_moves_id_seq'::regclass);
+
+-- Name: timetable_lessons id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons ALTER COLUMN id SET DEFAULT nextval('public.timetable_lessons_id_seq'::regclass);
+
+-- Name: school_notice_reads school_notice_reads_once_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads
+    ADD CONSTRAINT school_notice_reads_once_unique UNIQUE (school_notice_id, user_id);
+
+-- Name: school_notice_reads school_notice_reads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads
+    ADD CONSTRAINT school_notice_reads_pkey PRIMARY KEY (id);
+
+-- Name: school_notices school_notices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices
+    ADD CONSTRAINT school_notices_pkey PRIMARY KEY (id);
+
+-- Name: school_year_moves school_year_moves_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_pkey PRIMARY KEY (id);
+
+-- Name: school_year_moves school_year_moves_student_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_student_unique UNIQUE (school_id, student_user_id);
+
+-- Name: timetable_lessons timetable_lessons_class_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons
+    ADD CONSTRAINT timetable_lessons_class_unique UNIQUE (school_class_id, weekday, period);
+
+-- Name: timetable_lessons timetable_lessons_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons
+    ADD CONSTRAINT timetable_lessons_pkey PRIMARY KEY (id);
+
+-- Name: school_notices_school_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX school_notices_school_idx ON public.school_notices USING btree (school_id, show_from);
+
+-- Name: student_school_one_admission_no; Type: INDEX; Schema: public; Owner: -
+CREATE UNIQUE INDEX student_school_one_admission_no ON public.student_school_relationships USING btree (school_id, lower((admission_no)::text)) WHERE (admission_no IS NOT NULL);
+
+-- Name: invitations invitations_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.invitations
+    ADD CONSTRAINT invitations_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_notice_reads school_notice_reads_school_notice_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads
+    ADD CONSTRAINT school_notice_reads_school_notice_id_foreign FOREIGN KEY (school_notice_id) REFERENCES public.school_notices(id) ON DELETE CASCADE;
+
+-- Name: school_notice_reads school_notice_reads_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads
+    ADD CONSTRAINT school_notice_reads_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_notices school_notices_school_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices
+    ADD CONSTRAINT school_notices_school_class_id_foreign FOREIGN KEY (school_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: school_notices school_notices_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices
+    ADD CONSTRAINT school_notices_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: school_notices school_notices_written_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices
+    ADD CONSTRAINT school_notices_written_by_user_id_foreign FOREIGN KEY (written_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: school_year_moves school_year_moves_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: school_year_moves school_year_moves_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_year_moves school_year_moves_to_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_to_class_id_foreign FOREIGN KEY (to_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: timetable_lessons timetable_lessons_class_teaching_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons
+    ADD CONSTRAINT timetable_lessons_class_teaching_id_foreign FOREIGN KEY (class_teaching_id) REFERENCES public.class_teachings(id) ON DELETE CASCADE;
+
+-- Name: timetable_lessons timetable_lessons_school_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons
+    ADD CONSTRAINT timetable_lessons_school_class_id_foreign FOREIGN KEY (school_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: users users_managed_by_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_managed_by_school_id_foreign FOREIGN KEY (managed_by_school_id) REFERENCES public.schools(id) ON DELETE SET NULL;
+
+
+-- Class teacher's check (migration 77, added 2026-12-28)
+ALTER TABLE ONLY public.school_exams
+    ADD CONSTRAINT school_exams_checked_by_user_id_foreign FOREIGN KEY (checked_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
 -- Laravel's migrations log, so a later 'php artisan migrate' only runs NEW migrations.
 INSERT INTO public.migrations VALUES
 	(1, '0001_01_01_000000_create_users_table', 1),
@@ -5507,5 +6389,9 @@ INSERT INTO public.migrations VALUES
 	(70, '2026_11_04_000001_clear_submitter_ids_from_complaint_status_history', 1),
 	(71, '2026_11_17_000000_add_hub_role_to_users', 1),
 	(72, '2026_12_27_100000_create_competitive_exam_tables', 1),
-	(73, '2026_12_28_100000_add_exam_topics_and_report_emails', 1) ON CONFLICT DO NOTHING;
-SELECT pg_catalog.setval('public.migrations_id_seq', 73, true);
+	(73, '2026_12_28_100000_add_exam_topics_and_report_emails', 1),
+	(74, '2026_12_28_200000_create_school_erp_core_tables', 1),
+	(75, '2026_12_28_210000_create_school_exam_tables', 1),
+	(76, '2026_12_28_220000_create_school_erp_office_tables', 1),
+	(77, '2026_12_28_230000_add_class_teacher_check_to_school_exams', 1) ON CONFLICT DO NOTHING;
+SELECT pg_catalog.setval('public.migrations_id_seq', 77, true);

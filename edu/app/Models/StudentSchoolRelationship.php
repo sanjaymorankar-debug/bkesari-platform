@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['user_id', 'school_id', 'class_grade', 'status', 'verified_at'])]
+#[Fillable(['user_id', 'school_id', 'class_grade', 'admission_no', 'status', 'verified_at'])]
 class StudentSchoolRelationship extends Model
 {
     use RecordsVerificationDecision;

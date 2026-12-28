@@ -38,6 +38,7 @@ class DatabaseSeeder extends Seeder
                 BenchmarkReferenceSeeder::class,
             ]);
             $this->callWith(CompetitiveExamSeeder::class, ['publish' => true]);
+            $this->call(SchoolErpSeeder::class);
         });
     }
 }
