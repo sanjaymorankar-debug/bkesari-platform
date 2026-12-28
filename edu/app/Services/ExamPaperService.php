@@ -18,7 +18,7 @@ use Illuminate\Validation\ValidationException;
 class ExamPaperService
 {
     /**
-     * @param  array{subject: string, answer_type: string, question_text: string, explanation: ?string}  $question
+     * @param  array{subject: string, topic: ?string, answer_type: string, question_text: string, description: ?string, explanation: ?string}  $question
      * @param  list<array{text: string, is_correct: bool, marks: float|string}>  $options
      *
      * @throws ValidationException
@@ -129,6 +129,8 @@ class ExamPaperService
             $this->insertQuestions($copy, $source->questions()->with('options')->get()
                 ->map(fn (ExamQuestion $q): array => [
                     'subject' => $q->subject,
+                    'topic' => $q->topic,
+                    'description' => $q->description,
                     'answer_type' => $q->answer_type,
                     'question_text' => $q->question_text,
                     'explanation' => $q->explanation,
@@ -158,6 +160,8 @@ class ExamPaperService
                 'competitive_exam_id' => $exam->id,
                 'position' => $i + 1,
                 'subject' => $q['subject'],
+                'topic' => $q['topic'] ?? null,
+                'description' => $q['description'] ?? null,
                 'answer_type' => $q['answer_type'],
                 'question_text' => $q['question_text'],
                 'explanation' => $q['explanation'] ?? null,

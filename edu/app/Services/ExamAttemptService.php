@@ -35,7 +35,10 @@ class ExamAttemptService
 
             return ExamAttempt::firstOrCreate(
                 ['competitive_exam_id' => $exam->id, 'student_user_id' => $student->id],
-                ['started_at' => $now, 'ends_at' => $now->copy()->addMinutes($exam->duration_minutes)],
+                [
+                    'started_at' => $now, 'ends_at' => $now->copy()->addMinutes($exam->duration_minutes),
+                    'class_grade' => $this->access->classFor($student, $exam),
+                ],
             );
         });
     }

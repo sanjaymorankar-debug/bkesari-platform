@@ -28,12 +28,37 @@ class MathsQuestions
         'squares' => [7, 10], 'triplets' => [8, 12], 'irrationals' => [9, 12], 'inSequence' => [10, 12], 'evenFunctions' => [11, 12],
     ];
 
+    /** topic => methods that make its questions */
+    private const TOPICS = [
+        'Whole numbers' => ['addition', 'subtraction', 'multiplication', 'remainder', 'placeValue', 'rounding'],
+        'Money and time' => ['shopping', 'minutes'],
+        'Fractions' => ['likeFractions', 'unlikeFractions', 'equalFractions'],
+        'Perimeter and area' => ['perimeter', 'area'],
+        'Factors and multiples' => ['hcf', 'lcm', 'multiplesOf', 'factorsOf', 'primes'],
+        'Percentage and interest' => ['percentOf', 'simpleInterest', 'profit', 'compoundInterest'],
+        'Averages, ratio and rates' => ['average', 'ratioShare', 'speed', 'work'],
+        'Integers and powers' => ['integers', 'powers', 'cubeRoot', 'squares', 'sameValue', 'logarithm'],
+        'Algebra' => ['equation', 'identity', 'polynomialValue', 'quadraticSum', 'discriminant'],
+        'Geometry' => ['triangleAngle', 'pythagoras', 'triplets', 'distance'],
+        'Probability and counting' => ['dice', 'combinations', 'permutations'],
+        'Sequences' => ['apTerm', 'apSum', 'gpTerm', 'inSequence'],
+        'Trigonometry' => ['trigValue'],
+        'Calculus and functions' => ['derivative', 'limit', 'integral', 'evenFunctions'],
+        'Sets and real numbers' => ['unionCount', 'irrationals'],
+        'Matrices and vectors' => ['determinant', 'dotProduct'],
+    ];
+
     public function __construct(private readonly QuestionBuilder $b) {}
 
     /** @return list<array> */
     public function make(int $standard, int $several, int $one): array
     {
         return [...$this->deal(self::SEVERAL, $standard, $several), ...$this->deal(self::ONE, $standard, $one)];
+    }
+
+    private function topicOf(string $method): string
+    {
+        return (string) array_key_first(array_filter(self::TOPICS, fn (array $methods): bool => in_array($method, $methods, true)));
     }
 
     private function deal(array $makers, int $standard, int $wanted): array
@@ -46,10 +71,11 @@ class MathsQuestions
                 throw new \RuntimeException("Could not make {$wanted} different maths questions for Std {$standard}.");
             }
 
-            $question = $this->{$names[$try % count($names)]}($standard);
+            $name = $names[$try % count($names)];
+            $question = $this->{$name}($standard);
 
             if ($question !== null) {
-                $made[$question['question_text']] ??= $question;
+                $made[$question['question_text']] ??= [...$question, 'topic' => $this->topicOf($name)];
             }
         }
 

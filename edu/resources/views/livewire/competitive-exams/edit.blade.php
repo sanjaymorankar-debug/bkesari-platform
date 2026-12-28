@@ -27,9 +27,14 @@ new #[Layout('layouts.app')] class extends Component
 
     public string $subject = 'Mathematics';
 
+    public string $topic = '';
+
     public string $answerType = 'one_correct';
 
     public string $questionText = '';
+
+    /** How this question is to be answered, shown to the student with it. */
+    public string $description = '';
 
     public string $explanation = '';
 
@@ -81,7 +86,7 @@ new #[Layout('layouts.app')] class extends Component
     {
         $this->resetValidation();
         $this->questionId = null;
-        $this->questionText = $this->explanation = '';
+        $this->questionText = $this->description = $this->explanation = '';
         $this->options = array_fill(0, ExamQuestion::OPTIONS_PER_QUESTION, ['text' => '', 'is_correct' => false, 'marks' => '0']);
     }
 
@@ -93,8 +98,10 @@ new #[Layout('layouts.app')] class extends Component
 
         $this->questionId = $question->id;
         $this->subject = $question->subject;
+        $this->topic = (string) $question->topic;
         $this->answerType = $question->answer_type;
         $this->questionText = $question->question_text;
+        $this->description = (string) $question->description;
         $this->explanation = (string) $question->explanation;
         $this->options = $question->options->map(fn ($o): array => [
             'text' => $o->option_text, 'is_correct' => $o->is_correct, 'marks' => (string) (float) $o->marks,
@@ -120,8 +127,10 @@ new #[Layout('layouts.app')] class extends Component
 
         $data = $this->validate([
             'subject' => ['required', 'string', 'max:60'],
+            'topic' => ['nullable', 'string', 'max:80'],
             'answerType' => ['required', 'in:'.implode(',', array_keys(ExamQuestion::ANSWER_TYPES))],
             'questionText' => ['required', 'string', 'max:2000'],
+            'description' => ['nullable', 'string', 'max:1000'],
             'explanation' => ['nullable', 'string', 'max:2000'],
             'options' => ['required', 'array', 'size:'.ExamQuestion::OPTIONS_PER_QUESTION],
             'options.*.text' => ['required', 'string', 'max:500'],
@@ -132,9 +141,11 @@ new #[Layout('layouts.app')] class extends Component
         $isNew = $this->questionId === null;
 
         $papers->saveQuestion($this->exam, $this->questionId, [
-            'subject' => $data['subject'],
+            'subject' => trim($data['subject']),
+            'topic' => trim((string) $data['topic']) ?: null,
             'answer_type' => $data['answerType'],
             'question_text' => $data['questionText'],
+            'description' => trim((string) $data['description']) ?: null,
             'explanation' => $data['explanation'] ?: null,
         ], array_map(fn (array $o): array => [
             'text' => trim($o['text']), 'is_correct' => (bool) $o['is_correct'], 'marks' => $o['marks'],
@@ -192,6 +203,8 @@ new #[Layout('layouts.app')] class extends Component
             })->count(),
             'questions' => $this->exam->questions()->with('options')->paginate(20),
             'needed' => CompetitiveExam::QUESTIONS_PER_EXAM,
+            'topics' => $all->pluck('topic')->filter()->unique()->sort()->values(),
+            'noTopic' => $all->whereNull('topic')->count(),
             'subjects' => ['Mathematics', 'Reasoning', 'Science', 'English', 'General knowledge', 'Social science', 'Computer science'],
             'formMarks' => collect($this->options)->where('is_correct', true)->sum(fn (array $o): float => (float) $o['marks']),
         ];
@@ -205,7 +218,12 @@ new #[Layout('layouts.app')] class extends Component
     </x-slot>
 
     <div class="py-8 max-w-5xl mx-auto sm:px-6 lg:px-8 space-y-6">
-        <a href="{{ route('competitive-exams.index') }}" wire:navigate class="text-sm text-indigo-600 hover:underline">All papers</a>
+        <div class="flex flex-wrap gap-6 text-sm">
+            <a href="{{ route('competitive-exams.index') }}" wire:navigate class="text-indigo-600 hover:underline">All papers</a>
+            @if ($exam->isPublished() && $exam->school_id && in_array($exam->school_id, app(ExamAccessService::class)->setterSchoolIds(Auth::user()), true))
+                <a href="{{ route('competitive-exams.results', $exam) }}" wire:navigate class="text-indigo-600 hover:underline">Results and analysis</a>
+            @endif
+        </div>
 
         @if ($flash)
             <div role="status" aria-live="polite" class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 text-sm">{{ $flash }}</div>
@@ -231,6 +249,9 @@ new #[Layout('layouts.app')] class extends Component
                 <p class="mt-4 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded p-3">
                     {{ $tickAllPays }} {{ Str::plural('question', $tickAllPays) }} with several correct answers have wrong options worth 0. A student who ticks every option gets full marks there. Give wrong options minus marks to prevent that.
                 </p>
+            @endif
+            @if ($noTopic > 0 && ! $exam->isPublished())
+                <p class="mt-4 text-sm text-gray-600">{{ $noTopic }} {{ Str::plural('question', $noTopic) }} {{ $noTopic === 1 ? 'has' : 'have' }} no topic. The analysis will count {{ $noTopic === 1 ? 'it' : 'them' }} under the subject instead.</p>
             @endif
         </div>
 
@@ -259,12 +280,19 @@ new #[Layout('layouts.app')] class extends Component
 
             <form wire:submit="saveQuestion" id="question-form" x-data x-on:question-opened.window="$el.scrollIntoView()" class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h3 class="font-semibold text-gray-900">{{ $questionId ? 'Edit question' : 'Add a question' }}</h3>
-                <div class="grid sm:grid-cols-2 gap-4">
+                <div class="grid sm:grid-cols-3 gap-4">
                     <div>
                         <label for="subject" class="block text-sm font-medium text-gray-700 mb-1">Subject</label>
                         <input type="text" wire:model="subject" id="subject" list="subjects" maxlength="60" class="w-full rounded border-gray-300 text-sm">
                         <datalist id="subjects">@foreach ($subjects as $s) <option value="{{ $s }}"></option> @endforeach</datalist>
                         @error('subject') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="topic" class="block text-sm font-medium text-gray-700 mb-1">Topic</label>
+                        <input type="text" wire:model="topic" id="topic" list="topics" maxlength="80" aria-describedby="topic-hint" class="w-full rounded border-gray-300 text-sm">
+                        <datalist id="topics">@foreach ($topics as $t) <option value="{{ $t }}"></option> @endforeach</datalist>
+                        <p id="topic-hint" class="text-xs text-gray-600 mt-1">Used to show how students did on each topic.</p>
+                        @error('topic') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label for="answerType" class="block text-sm font-medium text-gray-700 mb-1">Answer type</label>
@@ -277,6 +305,12 @@ new #[Layout('layouts.app')] class extends Component
                     <label for="questionText" class="block text-sm font-medium text-gray-700 mb-1">Question</label>
                     <textarea wire:model="questionText" id="questionText" rows="2" class="w-full rounded border-gray-300 text-sm"></textarea>
                     @error('questionText') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="description" class="block text-sm font-medium text-gray-700 mb-1">Description: how to answer this question (optional)</label>
+                    <textarea wire:model="description" id="description" rows="2" maxlength="1000" aria-describedby="description-hint" class="w-full rounded border-gray-300 text-sm"></textarea>
+                    <p id="description-hint" class="text-xs text-gray-600 mt-1">Students see this with the question, for example "Tick every correct answer. Each is worth 1 mark; a wrong tick loses 1." Do not give the answer away.</p>
+                    @error('description') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 </div>
 
                 <fieldset>
@@ -319,7 +353,8 @@ new #[Layout('layouts.app')] class extends Component
                     <div class="flex items-start justify-between gap-4">
                         <div class="flex-1">
                             <p class="text-sm font-medium text-gray-900">{{ $question->position }}. {{ $question->question_text }}</p>
-                            <p class="text-xs text-gray-500 mt-1">{{ $question->subject }} &middot; {{ ExamQuestion::ANSWER_TYPES[$question->answer_type] }} &middot; {{ $question->fullMarks() }} marks</p>
+                            <p class="text-xs text-gray-500 mt-1">{{ $question->subject }}{{ $question->topic ? ', '.$question->topic : '' }} &middot; {{ ExamQuestion::ANSWER_TYPES[$question->answer_type] }} &middot; {{ $question->fullMarks() }} marks</p>
+                            @if ($question->description) <p class="text-sm text-gray-600 mt-1 whitespace-pre-line">{{ $question->description }}</p> @endif
                         </div>
                         @unless ($exam->isPublished())
                             <div class="flex gap-3 text-sm">

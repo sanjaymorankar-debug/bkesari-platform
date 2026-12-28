@@ -17,12 +17,28 @@ class ReasoningQuestions
 
     private const SEVERAL = ['orderFacts' => [4, 12], 'ruleNumbers' => [4, 12], 'mustBeTrue' => [6, 12], 'sameCode' => [4, 12]];
 
+    /** topic => methods that make its questions */
+    private const TOPICS = [
+        'Number and letter series' => ['steadySeries', 'doublingSeries', 'growingSeries', 'squareSeries', 'mixedSeries', 'letterSeries', 'ruleNumbers'],
+        'Coding and decoding' => ['code', 'numberCode', 'sameCode'],
+        'Directions' => ['turns', 'walk'],
+        'Order and ranking' => ['rank', 'orderFacts', 'mustBeTrue'],
+        'Calendar, clock and age' => ['weekday', 'clockAngle', 'age'],
+        'Family relations' => ['family'],
+        'Analogy and odd one out' => ['analogy', 'oddNumber'],
+    ];
+
     public function __construct(private readonly QuestionBuilder $b) {}
 
     /** @return list<array> */
     public function make(int $standard, int $several, int $one): array
     {
         return [...$this->deal(self::SEVERAL, $standard, $several), ...$this->deal(self::ONE, $standard, $one)];
+    }
+
+    private function topicOf(string $method): string
+    {
+        return (string) array_key_first(array_filter(self::TOPICS, fn (array $methods): bool => in_array($method, $methods, true)));
     }
 
     private function deal(array $makers, int $standard, int $wanted): array
@@ -35,10 +51,11 @@ class ReasoningQuestions
                 throw new \RuntimeException("Could not make {$wanted} different reasoning questions for Std {$standard}.");
             }
 
-            $question = $this->{$names[$try % count($names)]}($standard);
+            $name = $names[$try % count($names)];
+            $question = $this->{$name}($standard);
 
             if ($question !== null) {
-                $made[$question['question_text']] ??= $question;
+                $made[$question['question_text']] ??= [...$question, 'topic' => $this->topicOf($name)];
             }
         }
 

@@ -30,18 +30,26 @@ class ExamAccessService
      */
     public function setterSchoolIds(User $user): array
     {
-        $ids = collect();
+        $ids = collect($this->managedSchoolIds($user));
 
         if ($user->hasRole('teacher')) {
             $ids = $ids->merge(TeacherSchoolRelationship::where('user_id', $user->id)
                 ->where('status', 'verified')->pluck('school_id'));
         }
 
-        if ($user->hasRole('school_admin')) {
-            $ids = $ids->merge(SchoolStaff::where('user_id', $user->id)->pluck('school_id'));
-        }
-
         return $ids->unique()->values()->all();
+    }
+
+    /**
+     * Schools this user helps to run, for the school-wide results.
+     *
+     * @return list<int>
+     */
+    public function managedSchoolIds(User $user): array
+    {
+        return $user->hasRole('school_admin')
+            ? SchoolStaff::where('user_id', $user->id)->pluck('school_id')->unique()->values()->all()
+            : [];
     }
 
     public function isSetter(User $user): bool
@@ -93,6 +101,15 @@ class ExamAccessService
         return $this->papersFor($user)->whereKey($exam->id)->exists();
     }
 
+    /** The student's class at the enrolment that opens this paper to them. */
+    public function classFor(User $student, CompetitiveExam $exam): ?string
+    {
+        return StudentSchoolRelationship::where('user_id', $student->id)->where('status', 'verified')
+            ->when($exam->school_id, fn (Builder $q) => $q->where('school_id', $exam->school_id))
+            ->orderBy('id')->pluck('class_grade')
+            ->first(fn (?string $class): bool => self::standardFrom($class) === $exam->standard);
+    }
+
     public function canViewAttempt(User $viewer, ExamAttempt $attempt): bool
     {
         return $viewer->id === $attempt->student_user_id
@@ -106,8 +123,16 @@ class ExamAccessService
      */
     public function attemptsVisibleToSetter(User $setter): Builder
     {
-        $schoolIds = $this->setterSchoolIds($setter);
+        return $this->attemptsInSchools($this->setterSchoolIds($setter));
+    }
 
+    /**
+     * Callers must pass only schools the viewer belongs to.
+     *
+     * @param  list<int>  $schoolIds
+     */
+    public function attemptsInSchools(array $schoolIds): Builder
+    {
         return ExamAttempt::query()
             ->whereIn('student_user_id', StudentSchoolRelationship::query()
                 ->whereIn('school_id', $schoolIds)->where('status', 'verified')->select('user_id'))

@@ -1,5 +1,5 @@
--- Education (Laravel) database for PostgreSQL: all 79 tables + the migrations log.
--- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, users.mobile 2026-11-03, users.hub_role 2026-11-17, competitive exams 2026-12-27) from the 70 migrations in edu/database/migrations, run with
+-- Education (Laravel) database for PostgreSQL: all 80 tables + the migrations log.
+-- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, users.mobile 2026-11-03, users.hub_role 2026-11-17, competitive exams 2026-12-27, exam topics and report cards 2026-12-28) from the 71 migrations in edu/database/migrations, run with
 -- `php artisan migrate` on PostgreSQL 16 and dumped with `pg_dump --schema-only --no-owner
 -- --no-privileges`. It is therefore exactly what the app's own migrations create on
 -- PostgreSQL: enum() columns are varchar + CHECK constraints, booleans are boolean, json is
@@ -879,7 +879,8 @@ CREATE TABLE public.exam_attempts (
     incorrect_count smallint DEFAULT '0'::smallint NOT NULL,
     unanswered_count smallint DEFAULT '0'::smallint NOT NULL,
     created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
+    updated_at timestamp(0) without time zone,
+    class_grade character varying(20)
 );
 
 --
@@ -945,6 +946,8 @@ CREATE TABLE public.exam_questions (
     explanation text,
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
+    topic character varying(80),
+    description text,
     CONSTRAINT exam_questions_answer_type_check CHECK (((answer_type)::text = ANY ((ARRAY['one_correct'::character varying, 'multiple_correct'::character varying])::text[])))
 );
 
@@ -964,6 +967,40 @@ CREATE SEQUENCE public.exam_questions_id_seq
 --
 
 ALTER SEQUENCE public.exam_questions_id_seq OWNED BY public.exam_questions.id;
+
+--
+-- Name: exam_report_emails; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exam_report_emails (
+    id bigint NOT NULL,
+    exam_attempt_id bigint NOT NULL,
+    guardian_user_id bigint NOT NULL,
+    tries smallint DEFAULT '0'::smallint NOT NULL,
+    sent_at timestamp(0) without time zone,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+
+--
+-- Name: exam_report_emails_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.exam_report_emails_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: exam_report_emails_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.exam_report_emails_id_seq OWNED BY public.exam_report_emails.id;
+
 
 --
 -- Name: external_exams; Type: TABLE; Schema: public; Owner: -
@@ -2799,6 +2836,13 @@ ALTER TABLE ONLY public.exam_question_options ALTER COLUMN id SET DEFAULT nextva
 ALTER TABLE ONLY public.exam_questions ALTER COLUMN id SET DEFAULT nextval('public.exam_questions_id_seq'::regclass);
 
 --
+-- Name: exam_report_emails id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_report_emails ALTER COLUMN id SET DEFAULT nextval('public.exam_report_emails_id_seq'::regclass);
+
+
+--
 -- Name: external_exams id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3347,6 +3391,22 @@ ALTER TABLE ONLY public.exam_question_options
 
 ALTER TABLE ONLY public.exam_questions
     ADD CONSTRAINT exam_questions_pkey PRIMARY KEY (id);
+
+--
+-- Name: exam_report_emails exam_report_emails_once_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_report_emails
+    ADD CONSTRAINT exam_report_emails_once_unique UNIQUE (exam_attempt_id, guardian_user_id);
+
+
+--
+-- Name: exam_report_emails exam_report_emails_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_report_emails
+    ADD CONSTRAINT exam_report_emails_pkey PRIMARY KEY (id);
+
 
 --
 -- Name: external_exams external_exams_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4741,6 +4801,22 @@ ALTER TABLE ONLY public.exam_questions
     ADD CONSTRAINT exam_questions_competitive_exam_id_foreign FOREIGN KEY (competitive_exam_id) REFERENCES public.competitive_exams(id) ON DELETE CASCADE;
 
 --
+-- Name: exam_report_emails exam_report_emails_exam_attempt_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_report_emails
+    ADD CONSTRAINT exam_report_emails_exam_attempt_id_foreign FOREIGN KEY (exam_attempt_id) REFERENCES public.exam_attempts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exam_report_emails exam_report_emails_guardian_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exam_report_emails
+    ADD CONSTRAINT exam_report_emails_guardian_user_id_foreign FOREIGN KEY (guardian_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: external_exams external_exams_recorded_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5389,5 +5465,6 @@ INSERT INTO public.migrations VALUES
 	(67, '2026_10_25_000000_add_hub_user_id_to_users', 1),
 	(68, '2026_11_03_000000_add_mobile_to_users', 1),
 	(69, '2026_11_17_000000_add_hub_role_to_users', 1),
-	(70, '2026_12_27_100000_create_competitive_exam_tables', 1) ON CONFLICT DO NOTHING;
-SELECT pg_catalog.setval('public.migrations_id_seq', 70, true);
+	(70, '2026_12_27_100000_create_competitive_exam_tables', 1),
+	(71, '2026_12_28_100000_add_exam_topics_and_report_emails', 1) ON CONFLICT DO NOTHING;
+SELECT pg_catalog.setval('public.migrations_id_seq', 71, true);

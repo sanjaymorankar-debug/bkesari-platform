@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'competitive_exam_id', 'student_user_id', 'started_at', 'ends_at', 'submitted_at',
+    'class_grade', 'competitive_exam_id', 'student_user_id', 'started_at', 'ends_at', 'submitted_at',
     'marks_awarded', 'marks_available', 'correct_count', 'partly_correct_count',
     'incorrect_count', 'unanswered_count',
 ])]
@@ -38,6 +38,11 @@ class ExamAttempt extends Model
     public function answers(): HasMany
     {
         return $this->hasMany(ExamAnswer::class);
+    }
+
+    public function reportEmails(): HasMany
+    {
+        return $this->hasMany(ExamReportEmail::class);
     }
 
     public function isSubmitted(): bool

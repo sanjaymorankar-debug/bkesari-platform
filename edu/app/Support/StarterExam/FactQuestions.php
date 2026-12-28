@@ -5,6 +5,107 @@ namespace App\Support\StarterExam;
 /** Science, English and general-knowledge questions, built from facts.php. */
 class FactQuestions
 {
+    /** topic => the tables and groups in facts.php that belong to it, by their label */
+    private const TOPICS = [
+        'Animals' => [
+            'an animal and its young one',
+            'an animal and its home',
+            'an animal and its phylum',
+            'mammals',
+            'plant-eating animals (herbivores)',
+        ],
+        'Human body and health' => [
+            'a body part and its main job',
+            'a nutrient and the condition its lack causes',
+            'a disease and how it usually spreads',
+            'a disease and the organism that causes it',
+            'a gland and a hormone it makes',
+            'diseases caused by a virus',
+        ],
+        'Plants and cells' => [
+            'a plant part and its main job',
+            'a cell part and its main job',
+        ],
+        'Space and scientists' => [
+            'a description and a planet',
+            'a discovery and the scientist known for it',
+        ],
+        'Materials and changes' => [
+            'a material and its source',
+            'a change of state and its name',
+            'an alloy and its main metals',
+            'a metal and its ore',
+            'attracted by a magnet',
+            'good conductors of electricity',
+            'chemical changes',
+        ],
+        'Elements and compounds' => [
+            'a source and the acid found in it',
+            'an element and its symbol',
+            'a substance and its formula',
+            'an element and its atomic number',
+            'a common name and an IUPAC name',
+            'non-metals',
+            'noble gases',
+            's-block elements',
+        ],
+        'Physics and measurement' => [
+            'a quantity and the instrument that measures it',
+            'a quantity and its SI unit',
+            'a quantity and its formula',
+            'a quantity and its dimensional formula',
+            'renewable sources of energy',
+            'vector quantities',
+        ],
+        'Vocabulary' => [
+            'a word and its opposite',
+            'a word and its synonym',
+            'a word and its meaning',
+            'things and the word for a group of them',
+            'a meaning and its one-word substitute',
+            'spelt correctly',
+        ],
+        'Grammar' => [
+            'a singular and its plural',
+            'a verb and its past tense',
+            'a word and its part of speech',
+            'a sentence and the word that fills it',
+            'a sentence and the words that fill it',
+            'verbs',
+            'adjectives',
+            'abstract nouns',
+            'adverbs',
+        ],
+        'Idioms and figures of speech' => [
+            'an idiom and its meaning',
+            'an example and its figure of speech',
+        ],
+        'Geography' => [
+            'a state and its capital',
+            'a country and its capital',
+            'a country and its currency',
+            'oceans',
+            'continents',
+            'union territories of India',
+            'Indian states with a sea coast',
+            'mainly kharif crops in India',
+            'rivers that flow into the Arabian Sea',
+        ],
+        'Indian culture and symbols' => [
+            'a national symbol of India and its name',
+            'a monument and its city',
+            'a dance and its state',
+            'a day and its date',
+        ],
+        'History, books and civics' => [
+            'a first and the person',
+            'a book and its author',
+            'an event and its year',
+            'a subject and its Article',
+            'permanent members of the UN Security Council',
+        ],
+    ];
+
     /** @var array{pairs: list<array>, groups: list<array>} */
     private array $facts;
 
@@ -31,7 +132,7 @@ class FactQuestions
         $made = [];
 
         foreach ($groups as [, , , $plural, , $in, $out]) {
-            $made[] = $this->build->several($subject, "Which of these are {$plural}?", $in, $out);
+            $made[] = $this->about($plural, $this->build->several($subject, "Which of these are {$plural}?", $in, $out));
         }
 
         $made = array_slice(array_values(array_filter($made)), 0, $wanted);
@@ -66,7 +167,7 @@ class FactQuestions
             }
         }
 
-        return $this->build->several($subject, "Which of these correctly match {$label}?", $right, $wrong)
+        return $this->about($label, $this->build->several($subject, "Which of these correctly match {$label}?", $right, $wrong))
             ?? $this->matchingPairs($subject, $table);
     }
 
@@ -79,12 +180,12 @@ class FactQuestions
     {
         $byTable = [];
 
-        foreach ($groups as [, , , , $singular, $in, $out]) {
+        foreach ($groups as [, , , $plural, $singular, $in, $out]) {
             $odd = $this->build->pick($out);
-            $byTable[] = [$this->build->one($subject, "Which of these is NOT {$singular}?", $odd, $this->build->shuffle($in))];
+            $byTable[] = [$this->about($plural, $this->build->one($subject, "Which of these is NOT {$singular}?", $odd, $this->build->shuffle($in)))];
         }
 
-        foreach ($tables as [, , , $ask, , $reverse, $rows]) {
+        foreach ($tables as [, , , $ask, $label, $reverse, $rows]) {
             $questions = [];
 
             foreach ($rows as $key => $value) {
@@ -103,7 +204,7 @@ class FactQuestions
                     : $this->build->one($subject, sprintf($ask, $key), $value, $this->build->shuffle(array_values($rows)));
             }
 
-            $byTable[] = $this->build->shuffle(array_values(array_filter($questions)));
+            $byTable[] = array_map(fn (array $q): array => $this->about($label, $q), $this->build->shuffle(array_values(array_filter($questions))));
         }
 
         // Deal from every table in turn, so no topic crowds the others out.
@@ -125,6 +226,15 @@ class FactQuestions
         }
 
         return $made;
+    }
+
+    /** The question with its topic. A table nobody gave a topic is a mistake, not a blank. */
+    private function about(string $label, ?array $question): ?array
+    {
+        $topic = array_key_first(array_filter(self::TOPICS, fn (array $labels): bool => in_array($label, $labels, true)))
+            ?? throw new \LogicException("No topic for the facts about {$label}.");
+
+        return $question === null ? null : [...$question, 'topic' => $topic];
     }
 
     private function capital(string $text): string

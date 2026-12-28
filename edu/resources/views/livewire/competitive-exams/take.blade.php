@@ -4,6 +4,7 @@ use App\Models\CompetitiveExam;
 use App\Models\ExamAttempt;
 use App\Services\ExamAccessService;
 use App\Services\ExamAttemptService;
+use App\Services\ExamReportCardService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
@@ -66,8 +67,7 @@ new #[Layout('layouts.app')] class extends Component
             return false;
         }
 
-        app(ExamAttemptService::class)->submit($attempt);
-        $this->redirectRoute('competitive-exams.result', $attempt, navigate: true);
+        $this->handIn($attempt);
 
         return true;
     }
@@ -116,9 +116,20 @@ new #[Layout('layouts.app')] class extends Component
         }
     }
 
-    public function submit(ExamAttemptService $attempts): void
+    public function submit(): void
     {
-        $attempt = $attempts->submit($this->attempt());
+        $this->handIn($this->attempt());
+    }
+
+    private function handIn(ExamAttempt $attempt): void
+    {
+        $attempt = app(ExamAttemptService::class)->submit($attempt);
+
+        // After the page has gone back to the student: mail can take seconds.
+        // Whatever fails here, the exams:finish sweep tries again. Named in full,
+        // because the Swoole extension has a global defer() of its own.
+        \Illuminate\Support\defer(fn () => app(ExamReportCardService::class)->sendFor($attempt));
+
         $this->redirectRoute('competitive-exams.result', $attempt, navigate: true);
     }
 
@@ -165,6 +176,7 @@ new #[Layout('layouts.app')] class extends Component
                 <p class="text-gray-700">{{ $total }} questions in {{ $exam->duration_minutes }} minutes, for Std {{ $exam->standard }}.</p>
                 @if ($exam->instructions) <p class="text-gray-700 whitespace-pre-line">{{ $exam->instructions }}</p> @endif
                 <ul class="list-disc ps-5 text-sm text-gray-700 space-y-1">
+                    <li>Some questions have a note on how to answer them. Read it before you choose.</li>
                     <li>Round buttons mean one answer is correct. Square boxes mean two or more are correct.</li>
                     <li>Where several answers are correct, you earn marks for each correct one you tick.</li>
                     <li>Questions can carry different marks. Some wrong answers may take marks off that question, but never below 0.</li>
@@ -210,6 +222,7 @@ new #[Layout('layouts.app')] class extends Component
                     <p class="text-sm text-gray-600 mb-2">Question {{ $number }} of {{ $total }} &middot; {{ $question->subject }}</p>
                     <fieldset>
                         <legend class="text-lg text-gray-900 whitespace-pre-line">{{ $question->question_text }}</legend>
+                        @if ($question->description) <p class="text-sm text-gray-900 bg-gray-50 border border-gray-200 rounded p-3 mt-3 whitespace-pre-line">{{ $question->description }}</p> @endif
                         <p class="text-sm text-gray-600 mt-2 mb-4">{{ $question->answer_type === 'one_correct' ? 'Choose one answer.' : 'Tick every answer that is correct.' }}</p>
                         <div class="space-y-3">
                             @foreach ($question->options as $option)

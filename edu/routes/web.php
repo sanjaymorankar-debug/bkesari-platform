@@ -68,6 +68,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // see a paper depends on the school and the child, and ExamAccessService
     // decides that inside each component.
     Volt::route('competitive-exams', 'competitive-exams.index')->name('competitive-exams.index');
+    Volt::route('competitive-exams/analysis', 'competitive-exams.analysis')->name('competitive-exams.analysis');
+    Volt::route('competitive-exams/school', 'competitive-exams.school')->name('competitive-exams.school');
     Volt::route('competitive-exams/{exam}/edit', 'competitive-exams.edit')->name('competitive-exams.edit');
     Volt::route('competitive-exams/{exam}/take', 'competitive-exams.take')->name('competitive-exams.take');
     Volt::route('competitive-exams/{exam}/results', 'competitive-exams.results')->name('competitive-exams.results');

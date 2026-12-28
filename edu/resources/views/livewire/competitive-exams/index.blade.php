@@ -7,6 +7,7 @@ use App\Models\School;
 use App\Services\ExamAccessService;
 use App\Services\ExamAttemptService;
 use App\Services\ExamPaperService;
+use App\Services\ExamReportCardService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
@@ -103,6 +104,8 @@ new #[Layout('layouts.app')] class extends Component
 
         return [
             'isStudent' => $user->hasRole('student'),
+            'teaches' => $schoolIds !== [],
+            'manages' => $access->managedSchoolIds($user) !== [],
             'isSetter' => $isSetter,
             'isAdmin' => $isAdmin,
             'papers' => $papers,
@@ -112,6 +115,7 @@ new #[Layout('layouts.app')] class extends Component
             'childAttempts' => $children->isEmpty() ? collect() : ExamAttempt::whereIn('student_user_id', $children)
                 ->whereNotNull('submitted_at')->with(['exam', 'student:id,name'])->latest('submitted_at')->get(),
             'isParent' => $user->hasRole('parent'),
+            'getsEmail' => app(ExamReportCardService::class)->canEmail($user),
             'managed' => $isSetter
                 ? CompetitiveExam::when(! $isAdmin, fn ($q) => $q->whereIn('school_id', $schoolIds))
                     ->with('school:id,name')->withCount(['questions', 'attempts'])->latest('id')->get()
@@ -136,6 +140,13 @@ new #[Layout('layouts.app')] class extends Component
     </x-slot>
 
     <div class="py-8 max-w-5xl mx-auto sm:px-6 lg:px-8 space-y-6">
+        @if ($teaches)
+            <nav aria-label="Results" class="bg-white rounded-lg shadow p-6 flex flex-wrap gap-3">
+                <a href="{{ route('competitive-exams.analysis') }}" wire:navigate class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Topics and classes</a>
+                @if ($manages) <a href="{{ route('competitive-exams.school') }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Results for the whole school</a> @endif
+            </nav>
+        @endif
+
         @if ($isStudent)
             <div class="bg-white rounded-lg shadow p-6">
                 <h3 class="font-semibold text-gray-900 mb-1">Papers for your class</h3>
@@ -171,12 +182,22 @@ new #[Layout('layouts.app')] class extends Component
 
         @if ($isParent)
             <div class="bg-white rounded-lg shadow p-6">
-                <h3 class="font-semibold text-gray-900 mb-4">Your children's results</h3>
-                @forelse ($childAttempts as $attempt)
-                    <div wire:key="child-{{ $attempt->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0 text-sm">
-                        <span class="text-gray-900">{{ $attempt->student->name }} &middot; {{ $attempt->exam->title }}</span>
-                        <a href="{{ route('competitive-exams.result', $attempt) }}" wire:navigate class="text-indigo-600 hover:underline">{{ (float) $attempt->marks_awarded }} of {{ (float) $attempt->marks_available }} marks</a>
-                    </div>
+                <h3 class="font-semibold text-gray-900 mb-1">Your children's report cards</h3>
+                <p class="text-sm text-gray-600 mb-4">
+                    @if ($getsEmail) Each report card is also emailed to you after your child submits a paper.
+                    @else To get report cards by email, <a href="{{ route('verification.notice') }}" wire:navigate class="text-indigo-600 hover:underline">confirm your email address</a>. @endif
+                </p>
+                @forelse ($childAttempts->groupBy('student_user_id') as $reports)
+                    <h4 class="font-medium text-gray-900 mt-4">{{ $reports->first()->student->name }}</h4>
+                    @foreach ($reports as $attempt)
+                        <div wire:key="child-{{ $attempt->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0">
+                            <div>
+                                <div class="text-sm text-gray-900">{{ $attempt->exam->title }}</div>
+                                <div class="text-xs text-gray-600">{{ $attempt->submitted_at->timezone('Asia/Kolkata')->format('j M Y') }} &middot; {{ (float) $attempt->marks_awarded }} of {{ (float) $attempt->marks_available }} marks ({{ $attempt->percentage() }}%) &middot; {{ $attempt->correct_count }} correct, {{ $attempt->partly_correct_count }} partly correct, {{ $attempt->incorrect_count }} incorrect, {{ $attempt->unanswered_count }} not answered</div>
+                            </div>
+                            <a href="{{ route('competitive-exams.result', $attempt) }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">See report card</a>
+                        </div>
+                    @endforeach
                 @empty
                     <p class="text-sm text-gray-500">No results yet.</p>
                 @endforelse

@@ -3,11 +3,15 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['competitive_exam_id', 'position', 'subject', 'answer_type', 'question_text', 'explanation'])]
+// Hidden so a question serialised to a browser never carries its explanation,
+// which gives the answer away during an exam.
+#[Fillable(['competitive_exam_id', 'position', 'subject', 'topic', 'answer_type', 'question_text', 'description', 'explanation'])]
+#[Hidden(['topic', 'explanation'])]
 class ExamQuestion extends Model
 {
     public const ANSWER_TYPES = [
@@ -30,6 +34,12 @@ class ExamQuestion extends Model
     public function options(): HasMany
     {
         return $this->hasMany(ExamQuestionOption::class)->orderBy('position');
+    }
+
+    /** What the analysis groups by: the topic, or the subject where the setter gave none. */
+    public function topicName(): string
+    {
+        return $this->topic ?? $this->subject;
     }
 
     /** Full marks: every correct option ticked and nothing else. */

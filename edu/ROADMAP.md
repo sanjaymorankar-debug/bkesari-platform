@@ -167,8 +167,16 @@ The original spec for this platform is a multi-month, national-scale system (50+
 each option and are the question setter's choice: with four correct options at 1 mark each, 25%,
 50%, 75% and 100% correct earn 1, 2, 3 and 4 marks. A question never pays less than 0.
 
+Five screens: the setter (questions with topic, description and marks per option; afterwards every
+question and every student), the student, the parent (report cards on screen and by email), the
+teacher (topics by class and by student) and school management (every paper, class, topic and result).
+Students are listed by name everywhere and never ranked.
+
 Before real use:
 
+- **The scheduler must be running** (`DEPLOYMENT.md`). `exams:finish` runs every five minutes: it
+  marks papers whose time ran out with the page closed, and emails report cards still owed.
+- **Guardians need a confirmed email address.** Report cards go to no other address.
 - **A teacher must read each starter paper.** They are generated (`app/Support/StarterExam/`) and
   arrive as drafts everywhere except the demo data.
 - **Ticking every option pays in full unless wrong options carry minus marks.** They default to 0,

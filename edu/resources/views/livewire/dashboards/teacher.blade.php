@@ -102,6 +102,7 @@ new #[Layout('layouts.app')] class extends Component
             <p>{{ __('Write papers, set the marks for each option, and see results.') }}</p>
             <div class="edu-actions">
                 <a href="{{ route('competitive-exams.index') }}" wire:navigate class="k-btn k-btn--soft">{{ __('Open exams') }}</a>
+                <a href="{{ route('competitive-exams.analysis') }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Topics and classes') }}</a>
             </div>
         </section>
 
