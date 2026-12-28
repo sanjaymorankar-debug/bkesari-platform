@@ -9,9 +9,11 @@ use App\Models\ExamTopic;
 use App\Models\SchoolClass;
 use App\Models\SchoolExam;
 use App\Models\SchoolReportCard;
+use App\Models\StudentSchoolRelationship;
 use App\Models\User;
 use App\Services\AttendanceService;
 use App\Services\ClassTopicService;
+use App\Services\DataSubjectRequestService;
 use App\Services\ExamPaperService;
 use App\Services\SchoolClassService;
 use App\Services\SchoolExamService;
@@ -199,6 +201,37 @@ class StudentHistoryTest extends TestCase
         $this->student->syncRoles([]);
         $this->expectException(\DomainException::class);
         $this->student->fresh()->delete();
+    }
+
+    public function test_online_exams_can_be_erased_only_after_the_student_has_passed_out(): void
+    {
+        $guardian = $this->makeGuardianOf($this->school, $this->student);
+        $officer = User::factory()->create()->assignRole('data_protection_officer');
+        $service = app(DataSubjectRequestService::class);
+        Volt::actingAs($guardian)->test('privacy.requests')->assertSee('kept until they have passed out')->assertSee('cannot be deleted while the student is studying');
+
+        $waiting = $service->submit($guardian, $this->student->id, 'erasure', ['competitive_exams', 'school_exams', 'student_leave']);
+        $this->assertSame(['student_leave'], $waiting->erasureScope()['erasable']);
+        Volt::actingAs($officer)->test('privacy.queue')->assertSee('Will delete: 1 category')->call('startAction', $waiting->id)->call('fulfil')
+            ->assertHasNoErrors()->assertSee('kept until they have passed out');
+        $this->assertSame([2, 'partially_completed'], [ExamAttempt::count(), $waiting->refresh()->status]);
+        Volt::actingAs($guardian)->test('privacy.requests')->assertSee('You can ask again after that');
+
+        // The school ends the last class. Report cards stay even then.
+        ClassEnrolment::whereNull('ended_on')->update(['ended_on' => '2028-03-31']);
+        $after = $service->fulfilErasure($officer, $service->submit($guardian, $this->student->id, 'erasure', ['competitive_exams', 'school_exams']));
+        $this->assertSame(['erased', 'kept'], [$after->outcome_by_category['competitive_exams']['result'], $after->outcome_by_category['school_exams']['result']]);
+        $this->assertSame([0, 1], [ExamAttempt::count(), SchoolReportCard::count()]);
+    }
+
+    public function test_a_student_who_changed_school_is_still_studying(): void
+    {
+        ClassEnrolment::whereNull('ended_on')->update(['ended_on' => '2027-06-10']);
+        $history = app(StudentHistoryService::class);
+        $this->assertFalse($history->isStudying($this->student->id));
+        // Verified at a new school that has no classes here yet.
+        StudentSchoolRelationship::create(['user_id' => $this->student->id, 'school_id' => $this->makeSchool()->id, 'class_grade' => '9', 'status' => 'verified', 'verified_at' => now()]);
+        $this->assertTrue($history->isStudying($this->student->id));
     }
 
     public function test_a_parent_can_still_close_their_own_account(): void

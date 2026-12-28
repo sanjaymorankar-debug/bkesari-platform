@@ -128,7 +128,7 @@ class DataSubjectRequestService
             foreach ($scope['protected'] as $category) {
                 $outcome[$category] = [
                     'result' => 'kept',
-                    'reason' => DataRetention::basis($category),
+                    'reason' => DataRetention::reasonToKeep($category, $request->subject_user_id),
                 ];
             }
         });

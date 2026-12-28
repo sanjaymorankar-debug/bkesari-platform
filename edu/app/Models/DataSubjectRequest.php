@@ -82,7 +82,8 @@ class DataSubjectRequest extends Model
     /**
      * Categories in this request the platform can actually erase, and those it
      * cannot — worked out up front so a requester is told before they wait,
-     * rather than after.
+     * rather than after. A student's exam record moves from one to the other
+     * when they have passed out.
      *
      * @return array{erasable: list<string>, protected: list<string>}
      */
@@ -92,7 +93,7 @@ class DataSubjectRequest extends Model
         $protected = [];
 
         foreach ($this->categories ?? [] as $category) {
-            if (DataRetention::isErasable($category)) {
+            if (DataRetention::reasonToKeep($category, $this->subject_user_id) === null) {
                 $erasable[] = $category;
             } else {
                 $protected[] = $category;
