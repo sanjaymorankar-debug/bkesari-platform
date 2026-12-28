@@ -356,6 +356,7 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-26 | School ERP: only the school's own management sets up classes; a child's attendance, leave and report cards open only to the child, a guardian verified at that school, the management and the teachers of that class, never an officer or a system admin; a teacher marks today only, and a change to an earlier day keeps its reason; another record's address answers "not found"; nobody decides their own child's leave; the class teacher compares names with marks before publishing, again if a subject goes back; whoever entered marks cannot publish them, and a published mark changes only through a second person, with the old report card kept | `SchoolErpTest`, `SchoolExamTest` |
 | EDU-CR-27 | A sign-in a school made (`users.managed_by_school_id`) opens only what the school may see anyway: never complaints, ratings, growth, health or data requests, and a new page is closed until it is put on `LimitSchoolMadeAccounts`' list. The first password must be changed; only the school that made it can reset it, and nobody at the school once the student confirms an email of their own, which also replaces the password. One-time passwords are never stored, logged or kept in a page's state. The user name domain takes no sign-up, code or reset | `SchoolErpOfficeTest` |
 | EDU-CR-28 | An import saves all rows or none; a second record with the name and birth date of a student already at the school needs a person to say they are two children; the new year starts once, in one step, with every student planned and no draft exam left behind; no class, teacher or room is in two places at once; a notice reaches only its audience; an Aadhaar number is refused in a file or a notice | `SchoolErpOfficeTest` |
+| EDU-CR-29 | The look and menu (`App\Support\Look`, `App\Support\Menu`) follow the class, then the age: `little` Std 1 to 3, `explorer` 4 to 7, `teen` 8 to 12, `family` parents, `work` teachers and offices. A phone bar holds at most four places and More; every link in a menu opens for the person who sees it, a school-made account included; Help is one tap from every student home; no home shows points, ranks or scores of a child, or says "now" while the timetable has no clock times; the office's search finds only its own students | `LookTest`, `OwnAccountTest` |
 
 ### R3 — change-area map
 
@@ -642,6 +643,14 @@ complaints, and makes the account their own. S3d, S4, S5, S6 and S7 were **not**
 **Student record safeguards, 2026-12-28**: 767 tests, 99 tables, 77 migrations. S3a SQLite 761 passed, 6 skipped; S3a
 PostgreSQL 765 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison matches (7,617 lines).
 S3b, S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Menus and homes by age, 2026-12-28**: 779 tests (`LookTest` 12), 99 tables, 77 migrations, 1 more route (`/help`).
+S3a SQLite 773 passed, 6 skipped; S3a PostgreSQL 777 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). The full
+runs first had one more failure on each, `CompetitiveExamTest`'s old menu label; the label check was changed to the new
+names and that file re-run on both. By hand in a browser at 375 px: the homes of Std 2, 6 and 10, a parent, a teacher
+and an office, More, and the parent's home in Marathi and the Std 6 home in Hindi; at 1280 px the office and Std 6 in
+light and dark. Text contrast measured in both themes on the homes of the three students, the parent and the teacher:
+none under 4.5:1 (3:1 for large text); text over pictures is not in that count. S3b, S3c, S3d, S4, S5, S6 and S7 were **not** run on it.
 
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,

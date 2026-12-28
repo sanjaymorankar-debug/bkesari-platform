@@ -139,6 +139,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('complaints.evidence.download');
 
     Route::view('profile', 'profile')->name('profile');
+    // Where "I need help" goes, for every age and every kind of account.
+    Volt::route('help', 'help')->name('help')->middleware('role:student');
     Volt::route('account/password', 'account.password')->name('account.password');
     Volt::route('account/own', 'account.own')->name('account.own');
 

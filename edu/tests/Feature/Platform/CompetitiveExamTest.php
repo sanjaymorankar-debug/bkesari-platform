@@ -522,12 +522,12 @@ class CompetitiveExamTest extends TestCase
         $link = 'href="'.route('competitive-exams.index').'"';
 
         foreach ([
-            'student' => $this->makeVerifiedStudent($school),
-            'parent' => $this->makeVerifiedParent($school),
-            'teacher' => $this->makeVerifiedTeacher($school),
-        ] as $role => $user) {
+            'student' => [$this->makeVerifiedStudent($school), 'परीक्षा'],
+            'parent' => [$this->makeVerifiedParent($school), 'ऑनलाइन परीक्षेचे निकाल'],
+            'teacher' => [$this->makeVerifiedTeacher($school), 'स्पर्धा परीक्षा'],
+        ] as $role => [$user, $label]) {
             $this->actingAs($user)->withUnencryptedCookie('k_lang', 'mr')->get(route("dashboard.{$role}"))
-                ->assertOk()->assertSee($link, false)->assertSee('स्पर्धा परीक्षा');
+                ->assertOk()->assertSeeInOrder([$link, $label], false);
         }
     }
 }

@@ -24,7 +24,7 @@ class LimitSchoolMadeAccounts
     private const OPEN = [
         'home', 'schools.index', 'schools.show', 'schools.register', 'improvement.show', 'benchmarks.index', 'shell.me', 'invitations.show',
         'dashboard', 'dashboard.student', 'school-erp.*', 'competitive-exams.*', 'notifications.index', 'profile',
-        'safeguarding.report', 'account.*', 'logout', 'password.confirm', 'verification.*', 'verify',
+        'help', 'safeguarding.report', 'account.*', 'logout', 'password.confirm', 'verification.*', 'verify',
     ];
 
     public function handle(Request $request, Closure $next): Response

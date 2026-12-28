@@ -175,7 +175,7 @@ new #[Layout('layouts.app')] class extends Component
         </div>
 
         @if ($leave !== null)
-            <div class="bg-white rounded-lg shadow p-6 space-y-4">
+            <div id="leave" class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h3 class="font-semibold text-gray-900">Leave</h3>
                 @forelse ($leave as $l)
                     <div wire:key="leave-{{ $l->id }}" class="flex flex-wrap items-center justify-between gap-3 py-2 border-b text-sm">
