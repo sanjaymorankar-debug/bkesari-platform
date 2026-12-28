@@ -15,6 +15,7 @@ use App\Services\ClassTopicService;
 use App\Services\ExamAccessService;
 use App\Services\ExamAttemptService;
 use App\Services\ExamPaperService;
+use App\Services\ProgressReportService;
 use App\Services\SchoolClassService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -154,7 +155,7 @@ class ExamsInTheErpTest extends TestCase
         $this->assertSame(0, ExamClassSetting::count());
     }
 
-    public function test_the_teachers_get_the_report_by_itself_and_families_are_not_mailed_daily(): void
+    public function test_the_teachers_get_the_report_by_itself_and_the_parents_the_report_card_by_email(): void
     {
         Mail::fake();
         $guardian = $this->makeGuardianOf($this->school, $this->student);
@@ -174,7 +175,8 @@ class ExamsInTheErpTest extends TestCase
         $this->assertSame($told, $this->news($this->classTeacher));
         $this->assertSame([], $this->news($guardian));
         $this->assertSame([], $this->news($this->admin));
-        Mail::assertNotSent(ExamReportCardMail::class);
+        Mail::assertSent(ExamReportCardMail::class, 1);
+        Mail::assertSent(ExamReportCardMail::class, fn (ExamReportCardMail $mail): bool => $mail->hasTo($guardian->email));
 
         $page = Volt::actingAs($this->mathsTeacher)->test('competitive-exams.class', ['exam' => $paper, 'class' => $this->class])
             ->assertSee('1 of 2')->assertSee('20%')->assertSee('Did not sit it')->assertSee('Under 40% of the marks: '.$this->student->name, false)->assertSee('1 of 1 ticked');
@@ -243,6 +245,66 @@ class ExamsInTheErpTest extends TestCase
         $page->call('remove', $light->id)->assertHasErrors('newTopic');
         $page->call('remove', $this->topic->id)->assertHasNoErrors();
         $this->assertSame(['Light'], ExamTopic::pluck('name')->all());
+    }
+
+    // ---- Comprehensive reports ------------------------------------------
+
+    public function test_the_class_report_covers_every_subject_and_student(): void
+    {
+        $science = SchoolSubject::create(['school_id' => $this->school->id, 'name' => 'Science']);
+        app(SchoolClassService::class)->setTeaching($this->admin, $this->class, $science->id, $this->classTeacher->id);
+        $second = $this->enrolNew();
+        $this->submitted($this->student, $paper = $this->giveFractions(), [1 => [0], 2 => [0], 3 => [0], 4 => [0]]);
+        $this->submitted($second, $paper);
+        $angles = ExamTopic::create(['standard' => 8, 'subject' => 'mathematics', 'name' => 'Angles']);
+        Volt::actingAs($this->mathsTeacher)->test('school-erp.topics', ['school' => $this->school])->call('complete', $angles->id);
+
+        $page = Volt::actingAs($this->mathsTeacher)->test('school-erp.class-progress', ['class' => $this->class])
+            ->assertSee('Science')->assertSee('2 of 2')->assertSee('40%');
+        $students = $page->viewData('students');
+        $maths = $this->class->teachings()->where('school_subject_id', $this->maths->id)->sole()->id;
+        $this->assertSame([[$this->student->id, 80, 80], [$second->id, 0, 0]], $students->map(fn (array $s): array => [$s['student']->id, $s['average'], $s['subjects'][$maths]])->all());
+        $page->set('teaching', (string) $maths)->assertSee('topic by topic')->assertSee('go over again')->assertSee('No paper yet');
+
+        foreach ([[$this->admin, 200], [$this->classTeacher, 200], [$this->makeVerifiedTeacher($this->school), 404], [$this->student, 404], [$this->makeGuardianOf($this->school, $this->student), 404]] as [$user, $status]) {
+            $this->assertSame($status, $this->actingAs($user)->get(route('school-erp.class-progress', $this->class))->status());
+        }
+    }
+
+    private function giveFractions(): CompetitiveExam
+    {
+        $paper = $this->published();
+        $this->completeTopic();
+
+        return $paper;
+    }
+
+    public function test_the_student_report_is_for_the_family_and_the_childs_teachers(): void
+    {
+        $second = $this->enrolNew();
+        $attempt = $this->submitted($this->student, $paper = $this->giveFractions(), [1 => [0], 2 => [0]]);
+        $this->submitted($second, $paper, [1 => [0], 2 => [0], 3 => [0], 4 => [0]]);
+        $guardian = $this->makeGuardianOf($this->school, $this->student);
+        $url = route('school-erp.student-progress', [$this->school, $this->student]);
+
+        foreach ([$this->student, $guardian, $this->mathsTeacher, $this->admin] as $user) {
+            $this->actingAs($user)->get($url)->assertOk()->assertSee('Fractions')->assertSee('40%')->assertSee('Class average 60%')
+                ->assertSee('Topics to go over again: Fractions')->assertSee(route('competitive-exams.result', $attempt))->assertDontSee($second->name);
+        }
+        foreach ([$second, $this->makeGuardianOf($this->school, $second), $this->makeDistrictOfficer($this->school)] as $user) {
+            $this->actingAs($user)->get($url)->assertNotFound();
+        }
+    }
+
+    public function test_teachers_and_management_get_a_summary_on_saturday(): void
+    {
+        $this->submitted($this->student, $this->giveFractions());
+        $this->assertSame(1, app(ProgressReportService::class)->sendWeekly());
+        foreach ([$this->admin, $this->mathsTeacher, $this->classTeacher] as $staff) {
+            $this->assertSame(['Class 8 A this week: 1 topic completed, 1 to go over again. See the class report by subject and student.'], $this->news($staff));
+        }
+        $this->travel(8)->days();
+        $this->assertSame(0, app(ProgressReportService::class)->sendWeekly());
     }
 
     // ---- Full papers for a class ----------------------------------------

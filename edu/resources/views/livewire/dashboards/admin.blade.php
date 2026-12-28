@@ -64,6 +64,7 @@ new #[Layout('layouts.app')] class extends Component
                     ['admin.categories', 'Complaint Categories', 'Add, rename, or retire complaint categories', 'book'],
                     ['admin.audit-log', 'Audit Log', 'Review system actions and identity-access log', 'clock'],
                     ['admin.fraud-flags', 'Fraud Flags', 'Review coordinated-review / spike signals', 'alert'],
+                    ['admin.officers', 'Complaint officers', 'Appoint the four levels of authority for complaints', 'shield'],
                     ['admin.roles', 'Roles & Permissions', 'Manage role permissions and user role assignments', 'users'],
                     ['admin.moderation', 'Moderation Settings', 'Configure coordinated-review detection thresholds', 'shield'],
                 ] as [$route, $title, $text, $icon])

@@ -29,6 +29,14 @@ class AuditLog extends Model
 {
     public $timestamps = false;
 
+    /** Set here, in UTC: the column's own default is in the database's time zone. */
+    protected static function booted(): void
+    {
+        static::creating(function (self $row): void {
+            $row->created_at ??= now();
+        });
+    }
+
     protected function casts(): array
     {
         return [

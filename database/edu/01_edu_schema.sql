@@ -1,8 +1,8 @@
--- Education (Laravel) database for PostgreSQL: all 102 tables + the migrations log.
+-- Education (Laravel) database for PostgreSQL: all 104 tables + the migrations log.
 -- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, users.mobile 2026-11-03;
 -- verification attribution columns added 2026-11-04; users.hub_role 2026-11-17; competitive exams
 -- 2026-12-27, exam topics and report cards, and the
--- school ERP 2026-12-28) from the 78 migrations in
+-- school ERP 2026-12-28) from the 79 migrations in
 -- edu/database/migrations, run with
 -- `php artisan migrate` on PostgreSQL 16 and dumped with `pg_dump --schema-only --no-owner
 -- --no-privileges`. It is therefore exactly what the app's own migrations create on
@@ -578,6 +578,9 @@ CREATE TABLE public.complaints (
     resolved_at timestamp(0) without time zone,
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
+    level smallint DEFAULT '1'::smallint NOT NULL,
+    level_due_at timestamp(0) without time zone,
+    hidden_from_school boolean DEFAULT false NOT NULL,
     CONSTRAINT complaints_severity_check CHECK (((severity)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying, 'critical'::character varying])::text[]))),
     CONSTRAINT complaints_status_check CHECK (((status)::text = ANY ((ARRAY['submitted'::character varying, 'under_review'::character varying, 'school_responded'::character varying, 'escalated'::character varying, 'investigating'::character varying, 'action_taken'::character varying, 'resolved'::character varying, 'closed'::character varying])::text[]))),
     CONSTRAINT complaints_submitted_role_check CHECK (((submitted_role)::text = ANY ((ARRAY['parent'::character varying, 'student'::character varying])::text[])))
@@ -2022,6 +2025,8 @@ CREATE TABLE public.school_feedback (
     submitted_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
+    ticked json,
+    school_may_read boolean DEFAULT false NOT NULL,
     CONSTRAINT school_feedback_rater_role_check CHECK (((rater_role)::text = ANY ((ARRAY['parent'::character varying, 'student'::character varying])::text[])))
 );
 
@@ -2485,6 +2490,8 @@ CREATE TABLE public.teacher_feedback (
     submitted_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
+    ticked json,
+    school_may_read boolean DEFAULT false NOT NULL,
     CONSTRAINT teacher_feedback_rater_role_check CHECK (((rater_role)::text = ANY ((ARRAY['parent'::character varying, 'student'::character varying])::text[])))
 );
 
@@ -6436,6 +6443,76 @@ ALTER TABLE ONLY public.exam_class_settings
     ADD CONSTRAINT exam_class_settings_set_by_user_id_foreign FOREIGN KEY (set_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
+-- Ratings and the four levels of a complaint (migration 79, added 2026-12-28)
+CREATE TABLE public.complaint_mails (
+    id bigint NOT NULL,
+    complaint_id bigint NOT NULL,
+    officer_user_id bigint NOT NULL,
+    subject character varying(200) NOT NULL,
+    body text NOT NULL,
+    tries smallint DEFAULT '0'::smallint NOT NULL,
+    sent_at timestamp(0) without time zone,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+CREATE SEQUENCE public.complaint_mails_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.complaint_mails_id_seq OWNED BY public.complaint_mails.id;
+
+CREATE TABLE public.complaint_steps (
+    id bigint NOT NULL,
+    complaint_id bigint NOT NULL,
+    level smallint NOT NULL,
+    kind character varying(20) NOT NULL,
+    officer_user_id bigint,
+    note text,
+    created_at timestamp(0) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.complaint_steps_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.complaint_steps_id_seq OWNED BY public.complaint_steps.id;
+
+ALTER TABLE ONLY public.complaint_mails ALTER COLUMN id SET DEFAULT nextval('public.complaint_mails_id_seq'::regclass);
+
+ALTER TABLE ONLY public.complaint_steps ALTER COLUMN id SET DEFAULT nextval('public.complaint_steps_id_seq'::regclass);
+
+ALTER TABLE ONLY public.complaint_mails
+    ADD CONSTRAINT complaint_mails_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.complaint_steps
+    ADD CONSTRAINT complaint_steps_pkey PRIMARY KEY (id);
+
+CREATE INDEX complaint_mails_due_idx ON public.complaint_mails USING btree (sent_at, tries);
+
+CREATE INDEX complaint_steps_complaint_idx ON public.complaint_steps USING btree (complaint_id, id);
+
+CREATE INDEX complaints_level_due_idx ON public.complaints USING btree (level, level_due_at);
+
+ALTER TABLE ONLY public.complaint_mails
+    ADD CONSTRAINT complaint_mails_complaint_id_foreign FOREIGN KEY (complaint_id) REFERENCES public.complaints(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.complaint_mails
+    ADD CONSTRAINT complaint_mails_officer_user_id_foreign FOREIGN KEY (officer_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.complaint_steps
+    ADD CONSTRAINT complaint_steps_complaint_id_foreign FOREIGN KEY (complaint_id) REFERENCES public.complaints(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.complaint_steps
+    ADD CONSTRAINT complaint_steps_officer_user_id_foreign FOREIGN KEY (officer_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
 -- Laravel's migrations log, so a later 'php artisan migrate' only runs NEW migrations.
 INSERT INTO public.migrations VALUES
 	(1, '0001_01_01_000000_create_users_table', 1),
@@ -6515,5 +6592,6 @@ INSERT INTO public.migrations VALUES
 	(75, '2026_12_28_210000_create_school_exam_tables', 1),
 	(76, '2026_12_28_220000_create_school_erp_office_tables', 1),
 	(77, '2026_12_28_230000_add_class_teacher_check_to_school_exams', 1),
-	(78, '2026_12_28_240000_set_exam_papers_for_school_classes', 1) ON CONFLICT DO NOTHING;
-SELECT pg_catalog.setval('public.migrations_id_seq', 78, true);
+	(78, '2026_12_28_240000_set_exam_papers_for_school_classes', 1),
+	(79, '2026_12_28_250000_add_rating_choices_and_complaint_levels', 1) ON CONFLICT DO NOTHING;
+SELECT pg_catalog.setval('public.migrations_id_seq', 79, true);

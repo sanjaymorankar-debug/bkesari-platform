@@ -79,6 +79,9 @@ new class extends Component
             $extra[] = $item('privacy', __('Data requests'), route('privacy.queue'), request()->routeIs('privacy.queue'), 'lock');
         }
 
+        if ($user->hasAnyRole(['district_officer', 'state_officer', 'national_admin', 'vigilance_officer'])) {
+            $extra[] = $item('complaints', __('Complaints'), route('complaints.desk'), request()->routeIs('complaints.*'), 'flag');
+        }
         if ($user->hasAnyRole(['paper_setter', 'system_admin'])) {
             $extra[] = $item('papers', __('Exam papers'), route('competitive-exams.index'), request()->routeIs('competitive-exams.*'), 'book');
         }
@@ -86,7 +89,7 @@ new class extends Component
         // Phones get four: Home, the one place this role goes most, alerts
         // and the profile (which also holds sign-out).
         $second = match (true) {
-            $user->hasAnyRole(['district_officer', 'state_officer', 'national_admin']) => collect($extra)->firstWhere('key', 'verification'),
+            $user->hasAnyRole(['district_officer', 'state_officer', 'national_admin', 'vigilance_officer']) => collect($extra)->firstWhere('key', 'complaints'),
             $user->hasRole('paper_setter') => collect($extra)->firstWhere('key', 'papers'),
             default => $schools,
         };

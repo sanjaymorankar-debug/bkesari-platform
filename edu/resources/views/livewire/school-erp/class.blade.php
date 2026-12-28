@@ -177,6 +177,7 @@ new #[Layout('layouts.app')] class extends Component
 
         <div class="bg-white rounded-lg shadow p-6 space-y-2 text-sm">
             <h3 class="font-semibold text-gray-900">Online exams</h3>
+            <p><a href="{{ route('school-erp.class-progress', $class) }}" wire:navigate class="text-indigo-600 hover:underline">Class report by subject and student</a></p>
             <p><a href="{{ route('school-erp.topics', ['school' => $class->school_id, 'class' => $class->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Topics completed and their short papers</a></p>
             @foreach ($online as $set) <p wire:key="online-{{ $set->id }}"><a href="{{ route('competitive-exams.class', [$set->competitive_exam_id, $class->id]) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $set->exam->title }}</a> <span class="text-gray-600">{{ $set->when() }}</span></p> @endforeach
         </div>

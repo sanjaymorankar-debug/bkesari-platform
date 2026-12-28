@@ -30,7 +30,7 @@ Projects come from `hub_projects` (`visibility`, `roles`):
 | Environmental Activities | `/environment/` | `open` | — |
 | ATIP | `/ATIP/` | `owner` (the built-in administrators and `HUB_OWNER_EMAILS` only, no request button) | owner |
 | LadWani | `/ladwani/` | `approval`, **two steps** | member, karta, operator, admin |
-| Education | `/edu/` | `approval` | parent, student, teacher, school_admin, paper_setter, admin |
+| Education | `/edu/` | `approval` | parent, student, teacher, school_admin, paper_setter, officer, admin |
 | TaskList | `/tasklist/` (`/tasks/` redirects) | `approval` | viewer, editor, owner |
 
 - A grant is a row in `project_access` (`user_id` = the hub user's id as text, `status` `active` / `revoked`).

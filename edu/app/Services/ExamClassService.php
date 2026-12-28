@@ -157,6 +157,14 @@ class ExamClassService
             ->filter(fn (ExamClassSetting $setting): bool => $this->share($setting))->count();
     }
 
+    /** @return Collection<int, User> the class's teachers, and the school's management too if asked */
+    public function staffOf(SchoolClass $class, bool $management): Collection
+    {
+        return User::whereIn('id', $class->teachings()->pluck('teacher_user_id')->push($class->class_teacher_user_id)->filter()
+            ->merge($management ? SchoolStaff::where('school_id', $class->school_id)->pluck('user_id') : [])->unique())->get()
+            ->filter(fn (User $u): bool => $this->maySee($u, $class));
+    }
+
     private function share(ExamClassSetting $setting): bool
     {
         $roster = $this->roster($setting);
@@ -172,7 +180,8 @@ class ExamClassService
         $title = $setting->exam->title;
         $sat = $roster->where('status', 'Submitted');
 
-        // Families hear about full papers; a short one comes almost every day.
+        // Every report card is emailed to the guardians (ExamReportCardService).
+        // A short paper comes almost every day, so it is not announced here too.
         foreach ($setting->exam->isShort() ? [] : $sat as $row) {
             $url = route('competitive-exams.result', $row['attempt']);
             $guardians = User::whereIn('id', ParentSchoolRelationship::where('student_user_id', $row['student']->id)
@@ -182,10 +191,8 @@ class ExamClassService
             Notification::send($guardians, new ExamNews($setting, "{$row['student']->name}'s report for {$title} is ready.", $url));
         }
 
-        $staff = User::whereIn('id', $class->teachings()->pluck('teacher_user_id')->push($class->class_teacher_user_id)->filter()
-            ->merge($setting->exam->isShort() ? [] : SchoolStaff::where('school_id', $class->school_id)->pluck('user_id'))->unique())->get()
-            ->filter(fn (User $u): bool => $this->maySee($u, $class));
-        Notification::send($staff, new ExamNews($setting, "{$title}, class {$class->label()}: {$sat->count()} of {$roster->count()} students answered. The report is ready.",
+        // Management gets short papers in Saturday's summary (ProgressReportService).
+        Notification::send($this->staffOf($class, ! $setting->exam->isShort()), new ExamNews($setting, "{$title}, class {$class->label()}: {$sat->count()} of {$roster->count()} students answered. The report is ready.",
             route('competitive-exams.class', [$setting->competitive_exam_id, $class->id])));
 
         return true;

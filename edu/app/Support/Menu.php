@@ -81,11 +81,12 @@ final class Menu
         $likes = $own ? self::item($look === Look::TEEN ? 'Career ideas' : 'Things I like', 'career.show', [$user->id], $look === Look::TEEN ? 'route' : 'heart') : null;
         $report = $own ? self::item('Report a problem', 'complaints.create', [], 'flag', ['complaints.*', 'retaliation.*', 'appeals.*']) : null;
         $find = self::item('Find a school', 'schools.index', [], 'search', ['schools.*', 'improvement.show']);
+        $rate = $own && $school !== null ? self::item('Rate my teachers', 'feedback.index', [], 'heart', ['feedback.*', 'teacher-feedback.*']) : null;
 
         [$main, $rest] = match ($look) {
-            Look::LITTLE => [[$home, $help], [$week, $news, $growth, $likes, $record]],
-            Look::EXPLORER => [[$home, $week, $exams, $help], [$growth, $likes, $record, $news, $report]],
-            default => [[$home, $exams, $record, $growth], [$week, $news, $likes, $help, $report]],
+            Look::LITTLE => [[$home, $help], [$week, $news, $growth, $likes, $record, $rate]],
+            Look::EXPLORER => [[$home, $week, $exams, $help], [$growth, $likes, $record, $news, $rate, $report]],
+            default => [[$home, $exams, $record, $growth], [$week, $news, $likes, $rate, $help, $report]],
         };
 
         return [self::keep($main), ['School' => self::keep([...$rest, $find])]];
@@ -105,6 +106,7 @@ final class Menu
             self::item('Schools', 'schools.index', [], 'school', ['schools.*', 'improvement.show']),
         ]), ['Your say' => self::keep([
             $school ? self::item('Consent', 'consent.manage', [], 'shield', ['consent.*']) : null,
+            self::item('Rate teachers and school', 'feedback.index', [], 'heart', ['feedback.*', 'teacher-feedback.*']),
             self::item('Report a problem', 'complaints.create', [], 'flag', ['complaints.*', 'retaliation.*', 'appeals.*']),
             self::item('Online exam results', 'competitive-exams.index', [], 'pencil', ['competitive-exams.*']),
             self::item('My data requests', 'privacy.requests', [], 'lock'),
@@ -127,6 +129,7 @@ final class Menu
             $at('Student leave', 'school-erp.leave', 'pending'),
             $at('Topics completed', 'school-erp.topics', 'check'),
             self::item('Exam reports', 'competitive-exams.index', [], 'book', ['competitive-exams.*']),
+            self::item('What students and parents say', 'feedback.mine', [], 'heart'),
             self::item('Find a school', 'schools.index', [], 'search', ['schools.*', 'improvement.show']),
         ])]];
     }
@@ -156,6 +159,7 @@ final class Menu
                 $part('Approvals', 'approvals', 'check'),
                 $part('Invite someone', 'invite', 'mail'),
                 $part('Complaints', 'complaints', 'flag'),
+                $at('What students and parents say', 'feedback.school', 'heart'),
             ],
             'Teaching' => [
                 $at('Timetable', 'school-erp.timetable', 'calendar'),

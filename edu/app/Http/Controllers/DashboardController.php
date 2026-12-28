@@ -30,6 +30,7 @@ class DashboardController extends Controller
             $user->hasRole('paper_setter') => redirect()->route('competitive-exams.index'),
             $user->hasRole('district_officer') => redirect()->route('dashboard.district'),
             $user->hasRole('state_officer') => redirect()->route('dashboard.state'),
+            $user->hasRole('vigilance_officer') => redirect()->route('complaints.desk'),
             $user->hasRole('national_admin') => redirect()->route('dashboard.national'),
             $user->hasRole('researcher') => redirect()->route('dashboard.researcher'),
             $user->hasRole('system_admin') => redirect()->route('dashboard.admin'),

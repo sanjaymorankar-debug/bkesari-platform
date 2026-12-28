@@ -130,6 +130,7 @@ new #[Layout('layouts.app')] class extends Component
                     @foreach ($teachings as $t) <option value="{{ $t->id }}" @selected($t->id === $chosen->id)>{{ $t->schoolClass->label() }}, {{ $t->subject->name }}{{ $t->teacher_user_id === auth()->id() ? '' : ' ('.$t->teacher->name.')' }}</option> @endforeach
                 </select>
                 <p class="text-sm text-gray-600 mt-4">{{ $rows->whereNotNull('done')->count() }} of {{ $rows->count() }} topics completed.@if ($mine && $rows->isNotEmpty()) Mark a topic when you have finished teaching it: the class gets a short paper on it the same day.@endif</p>
+                <p class="text-sm mt-2"><a href="{{ route('school-erp.class-progress', ['class' => $chosen->school_class_id, 'teaching' => $chosen->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Class report by subject and student</a></p>
             </div>
 
             <div class="bg-white rounded-lg shadow p-6">

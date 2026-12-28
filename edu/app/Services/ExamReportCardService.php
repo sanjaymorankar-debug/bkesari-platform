@@ -43,8 +43,7 @@ class ExamReportCardService
     /** Send to every guardian who has not had it yet. Returns how many were sent. */
     public function sendFor(ExamAttempt $attempt): int
     {
-        // A short paper comes almost every day: families see it on screen, not in their inbox.
-        if (! $attempt->refresh()->isSubmitted() || $attempt->exam->isShort()) {
+        if (! $attempt->refresh()->isSubmitted()) {
             return 0;
         }
 
@@ -72,7 +71,6 @@ class ExamReportCardService
         $sent = 0;
 
         $attempts = ExamAttempt::whereNotNull('submitted_at')->where('submitted_at', '>=', now()->subDays(self::DUE_DAYS))
-            ->whereHas('exam', fn ($q) => $q->where('kind', 'full'))
             ->whereExists(fn ($query) => $query->selectRaw('1')->from('parent_school_relationships as p')
                 ->join('users', 'users.id', '=', 'p.user_id')
                 ->whereColumn('p.student_user_id', 'exam_attempts.student_user_id')

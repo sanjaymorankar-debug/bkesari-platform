@@ -137,6 +137,7 @@ new #[Layout('layouts.app')] class extends Component
         <div class="bg-white rounded-lg shadow p-6">
             <p class="text-sm text-gray-600">{{ $school->name }}. {{ $schoolClass ? 'Class '.$schoolClass->label() : 'Not in a class now' }}.@if ($admissionNo) Admission number {{ $admissionNo }}.@endif</p>
             @if ($schoolClass) <p class="text-sm mt-2"><a href="{{ route('school-erp.timetable', ['school' => $school, 'class' => $schoolClass->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Timetable</a> · <a href="{{ route('school-erp.notices', $school) }}" wire:navigate class="text-indigo-600 hover:underline">Notices</a></p> @endif
+            <p class="text-sm mt-2"><a href="{{ route('school-erp.student-progress', [$school, $student]) }}" wire:navigate class="text-indigo-600 hover:underline">Progress by subject and topic</a></p>
             <h3 class="font-semibold text-gray-900 mt-4 mb-1">Attendance this year</h3>
             @if ($summary['percent'] === null)
                 <p class="text-sm text-gray-600">No attendance taken yet.</p>

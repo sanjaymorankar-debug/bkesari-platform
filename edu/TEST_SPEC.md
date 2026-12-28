@@ -358,6 +358,8 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-28 | An import saves all rows or none; a second record with the name and birth date of a student already at the school needs a person to say they are two children; the new year starts once, in one step, with every student planned and no draft exam left behind; no class, teacher or room is in two places at once; a notice reaches only its audience; an Aadhaar number is refused in a file or a notice | `SchoolErpOfficeTest` |
 | EDU-CR-29 | The look and menu (`App\Support\Look`, `App\Support\Menu`) follow the class, then the age: `little` Std 1 to 3, `explorer` 4 to 7, `teen` 8 to 12, `family` parents, `work` teachers and offices. A phone bar holds at most four places and More; every link in a menu opens for the person who sees it, a school-made account included; Help is one tap from every student home; no home shows points, ranks or scores of a child, or says "now" while the timetable has no clock times; the office's search finds only its own students | `LookTest`, `OwnAccountTest` |
 | EDU-CR-30 | Only the paper-setting team (and the system admin) writes exam papers, never anyone who works at a school; the team sees no child's marks. A short paper opens to a class only when the teacher of that subject marks its topic completed. A teacher sees online results of the classes they teach and no others; class reports are sent once, when nobody can still be writing; right answers wait until the school's last class has closed | `ExamsInTheErpTest`, `CompetitiveExamTest` |
+| EDU-CR-31 | A complaint that is not solved in time, or whose action did not solve it, reaches the next of four authorities; nobody who works at the school or made the complaint is its officer; emails and officers' pages never carry the name, email or anonymous reference; a complaint kept from the school is in nothing the school sees | `ComplaintRouteTest` |
+| EDU-CR-32 | One person has one voice about a teacher or school in 30 days; nothing shows below 5 people, nor a statement under 3; a teacher never reads the texts; older ratings are not shown to the school | `RatingsTest` |
 
 ### R3 — change-area map
 
@@ -672,6 +674,11 @@ S3a SQLite 790 passed, 6 skipped; S3a PostgreSQL 794 passed, 1 skipped, 1 failed
 SQLite 809 passed, 6 skipped; S3a PostgreSQL 813 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison
 matches (7,883 lines). By hand in a browser: a teacher completes a topic, a student answers, the sweep reports to the teacher; the
 team's topic list; management sets a paper for a class. S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Reports, ratings and the four levels of a complaint, 2026-12-28**: 838 tests (`ComplaintRouteTest` 13, `RatingsTest` 8), 104 tables,
+79 migrations. S3a SQLite 832 passed, 6 skipped; S3a PostgreSQL 836 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema
+comparison matches (8,043 lines). By hand in a browser: a parent rates and complains, the district officer acts, vigilance follows.
+S3d, S4, S5, S6 and S7 were **not** run on it.
 
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
