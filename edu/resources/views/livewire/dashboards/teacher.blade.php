@@ -96,6 +96,16 @@ new #[Layout('layouts.app')] class extends Component
             @endif
         </section>
 
+        <section class="k-card edu-panel" aria-labelledby="exams-title">
+            <span class="k-picon k-picon--sm"><x-k-icon name="check" /></span>
+            <h2 id="exams-title" class="edu-panel__title mt-3">{{ __('Competitive exams') }}</h2>
+            <p>{{ __('Write papers, set the marks for each option, and see results.') }}</p>
+            <div class="edu-actions">
+                <a href="{{ route('competitive-exams.index') }}" wire:navigate class="k-btn k-btn--soft">{{ __('Open exams') }}</a>
+                <a href="{{ route('competitive-exams.analysis') }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Topics and classes') }}</a>
+            </div>
+        </section>
+
         <section class="k-card edu-panel" aria-labelledby="schools-title">
             <div class="edu-panel__head">
                 <h2 id="schools-title">{{ __('My Schools') }}</h2>

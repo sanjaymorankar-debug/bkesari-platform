@@ -60,6 +60,7 @@ new #[Layout('layouts.app')] class extends Component
             <ul class="edu-tiles" role="list">
                 @foreach ([
                     ['admin.rating-weights', 'School Rating Weights', 'Configure School Quality Index dimension weights', 'grid'],
+                    ['competitive-exams.index', 'Competitive exams', 'Write and publish platform papers, Std 4 to 12', 'check'],
                     ['admin.categories', 'Complaint Categories', 'Add, rename, or retire complaint categories', 'book'],
                     ['admin.audit-log', 'Audit Log', 'Review system actions and identity-access log', 'clock'],
                     ['admin.fraud-flags', 'Fraud Flags', 'Review coordinated-review / spike signals', 'alert'],
