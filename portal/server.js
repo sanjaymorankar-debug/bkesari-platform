@@ -16,6 +16,7 @@ const realtime = require('./realtime');
 const { createHub } = require('./hub');
 const { createBkesariId } = require('./bkesari-id');
 const { createAccess } = require('./access');
+const { createSchoolAccounts } = require('./school-accounts');
 const { createTaskList } = require('./tasklist');
 const { createNotifier } = require('./notify');
 const pages = require('./hub-pages');
@@ -222,10 +223,13 @@ function createApp(db, extra = {}) {
   // (Google, the email code, the built-in administrators), and project access
   // by admin approval, enforced here on every request to a project.
   const notifyHub = extra.notify ? extra.notify('HUB') : createNotifier('HUB', env, { fromName: 'bkesari' });
+  // Sign-ins and invitations made by schools: Education is asked about each one (D-053).
+  const schoolAccounts = createSchoolAccounts({ env, log: extra.log || console, fetch: extra.eduFetch });
   const id = createBkesariId({
     db: hubDb, env, secret: projectSecret('HUB'), notify: notifyHub, tier: currentEnv, log: extra.log || console, fetch: extra.fetch,
+    schoolAccounts, onSchoolSignIn: (user) => access.grantSchoolStudent(user),
   });
-  const access = createAccess({ db: hubDb, id, env, notify: notifyHub, log: extra.log || console, pages, envName: currentEnv });
+  const access = createAccess({ db: hubDb, id, env, schoolAccounts, notify: notifyHub, log: extra.log || console, pages, envName: currentEnv });
   // The gate: before each project is mounted, and before any body parser (it
   // reads nothing from the body). Only LadWani's immutable build files skip it.
   // `extra.enforceAccess === false` exists for the suites that test a project's

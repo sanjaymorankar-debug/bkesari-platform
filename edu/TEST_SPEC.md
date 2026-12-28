@@ -662,6 +662,11 @@ none under 4.5:1 (3:1 for large text); text over pictures is not in that count. 
 **School ERP and new homes merged with main, 2026-12-28**: 786 tests. S3a SQLite 780 passed, 6 skipped; S3a PostgreSQL
 784 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check).
 
+**Every numbered address, 2026-12-28**: 789 tests (`NumberedAddressTest`, 3), the school ERP's addresses included.
+
+**School sign-ins through the hub (D-053), 2026-12-28**: 796 tests (`SchoolHubSignInTest` 7), 2 more routes (`/hub/*`), no migration.
+S3a SQLite 790 passed, 6 skipped; S3a PostgreSQL 794 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check).
+
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
 `bootstrap/providers.php`, `database/seeders/FacilitySeeder.php`,

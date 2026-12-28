@@ -31,6 +31,7 @@
 const crypto = require('crypto');
 const { createProjectAuth, normalizeEmail, AuthError } = require('./project-auth');
 const builtin = require('./builtin-admins');
+const { isSchoolEmail } = require('./school-accounts');
 
 const GOOGLE_AUTHORIZE = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
@@ -161,7 +162,7 @@ async function verifyIdToken(idToken, { keyFor, clientId, nonce, now = Date.now(
  * @param secret  HMAC secret (32+ chars): codes, the state cookies, mobile codes
  * @param fetch   fetch for Google (tests pass a fake)
  */
-function createBkesariId({ db, env = process.env, secret, notify = {}, tier = () => 'prod', log = console, fetch: fetchImpl, now = () => Date.now() } = {}) {
+function createBkesariId({ db, env = process.env, secret, notify = {}, tier = () => 'prod', log = console, fetch: fetchImpl, schoolAccounts = null, onSchoolSignIn = null, now = () => Date.now() } = {}) {
   const google = googleConfig(env);
   const doFetch = fetchImpl || ((...a) => globalThis.fetch(...a));
   const keyFor = createJwks({ fetchImpl: doFetch, now });
@@ -177,6 +178,7 @@ function createBkesariId({ db, env = process.env, secret, notify = {}, tier = ()
     codeNote: 'This is your bkesari ID: one sign-in for every bkesari project.',
     notify, tier, log, secret: crypto.createHash('sha256').update(`bkesari-id|${key}`).digest('hex'),
     builtinAdmins: { role: 'owner', env },
+    schoolAccounts, onSchoolSignIn,
     accountLinks: [{ label: { en: 'My projects', mr: 'माझे प्रकल्प', hi: 'मेरे प्रोजेक्ट' }, href: '/account' }],
   });
 
@@ -195,7 +197,7 @@ function createBkesariId({ db, env = process.env, secret, notify = {}, tier = ()
     const u = s.user;
     const email = String(u.email || '').toLowerCase();
     const role = isOwnerAccount(u) ? 'owner' : 'member';
-    return { ...u, id: Number(u.id), email, role, csrf: s.csrf, sessionId: s.sessionId };
+    return { ...u, id: Number(u.id), email, role, school: isSchoolEmail(email), csrf: s.csrf, sessionId: s.sessionId };
   }
 
   function setState(req, res, name, value, path) {
@@ -216,7 +218,7 @@ function createBkesariId({ db, env = process.env, secret, notify = {}, tier = ()
   /** Finds, links or makes the account for a verified Google identity. Throws AuthError(code). */
   async function googleAccount(req, claims) {
     const email = normalizeEmail(claims.email);
-    if (builtin.isReservedEmail(email)) throw new AuthError(403, 'builtin', 'This account signs in with its username and password.');
+    if (builtin.isReservedEmail(email) || isSchoolEmail(email)) throw new AuthError(403, 'builtin', 'This account signs in with its username and password.');
     const picture = typeof claims.picture === 'string' && /^https:\/\//.test(claims.picture) ? claims.picture.slice(0, 500) : null;
     const nm = String(claims.name || [claims.given_name, claims.family_name].filter(Boolean).join(' ') || '').trim().slice(0, 120) || null;
     const out = await db.tx(async (q) => {

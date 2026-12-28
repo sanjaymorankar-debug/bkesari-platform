@@ -255,7 +255,19 @@
     "account.save": "Save",
     "account.saved": "Saved.",
     "account.newPasswordHint": "Leave empty to keep your password as it is.",
-    "account.fullAccess": "Administrator with full access"
+    "account.fullAccess": "Administrator with full access",
+    "id.schoolHint": "Students: use the sign-in name from your school’s slip, like 1001.s12.",
+    "account.school": "Your school made this sign-in, and it opens Education only. Change your password, or make the account your own, inside Education.",
+    "invite.title": "{school} invited you",
+    "invite.cannot": "This invitation cannot be used",
+    "invite.as": "You are signed in as {email}.",
+    "invite.lead": "Continue to open Education as: {role}. You can then accept the invitation there.",
+    "invite.go": "Continue to Education",
+    "invite.unknown": "It has already been used, the school withdrew it, or the link is not complete.",
+    "invite.email": "It was sent to another email address. Sign out, then sign in with that address.",
+    "invite.school": "The school is not verified yet, so its invitation cannot give access. You can ask the bkesari admin.",
+    "invite.removed": "Your access to Education was removed before. Only the bkesari admin can give it back.",
+    "invite.unavailable": "We could not check it right now. Please try again in a few minutes."
   },
   "mr": {
     "site.title": "bkesari",
@@ -509,7 +521,19 @@
     "account.save": "जतन करा",
     "account.saved": "जतन झाले.",
     "account.newPasswordHint": "पासवर्ड तसाच ठेवायचा असेल तर रिकामे ठेवा.",
-    "account.fullAccess": "पूर्ण प्रवेश असलेले प्रशासक"
+    "account.fullAccess": "पूर्ण प्रवेश असलेले प्रशासक",
+    "id.schoolHint": "विद्यार्थी: शाळेच्या चिठ्ठीवरील साइन इन नाव वापरा, जसे 1001.s12.",
+    "account.school": "हे साइन इन तुमच्या शाळेने बनवले आहे आणि त्याने फक्त Education उघडते. पासवर्ड बदलणे किंवा खाते स्वतःचे करणे Education मध्ये करा.",
+    "invite.title": "{school} ने तुम्हाला आमंत्रित केले आहे",
+    "invite.cannot": "हे आमंत्रण वापरता येत नाही",
+    "invite.as": "तुम्ही {email} म्हणून साइन इन आहात.",
+    "invite.lead": "पुढे गेल्यावर Education या भूमिकेत उघडेल: {role}. मग तिथे आमंत्रण स्वीकारा.",
+    "invite.go": "Education कडे पुढे जा",
+    "invite.unknown": "ते आधीच वापरले आहे, शाळेने मागे घेतले आहे किंवा लिंक अपूर्ण आहे.",
+    "invite.email": "ते दुसऱ्या ईमेल पत्त्यावर पाठवले होते. साइन आउट करून त्या पत्त्याने साइन इन करा.",
+    "invite.school": "शाळा अजून पडताळलेली नाही, त्यामुळे तिच्या आमंत्रणाने प्रवेश मिळत नाही. तुम्ही bkesari प्रशासकांकडे मागू शकता.",
+    "invite.removed": "तुमचा Education चा प्रवेश आधी काढला होता. तो फक्त bkesari प्रशासक परत देऊ शकतात.",
+    "invite.unavailable": "आत्ता ते तपासता आले नाही. काही मिनिटांनी पुन्हा प्रयत्न करा."
   },
   "hi": {
     "site.title": "bkesari",
@@ -763,6 +787,18 @@
     "account.save": "सहेजें",
     "account.saved": "सहेज लिया गया।",
     "account.newPasswordHint": "पासवर्ड वैसा ही रखना हो तो खाली छोड़ें।",
-    "account.fullAccess": "पूरी पहुँच वाले एडमिन"
+    "account.fullAccess": "पूरी पहुँच वाले एडमिन",
+    "id.schoolHint": "विद्यार्थी: स्कूल की पर्ची पर लिखा साइन इन नाम डालें, जैसे 1001.s12.",
+    "account.school": "यह साइन इन आपके स्कूल ने बनाया है और इससे सिर्फ़ Education खुलता है। पासवर्ड बदलना या खाता अपना बनाना Education में करें।",
+    "invite.title": "{school} ने आपको बुलाया है",
+    "invite.cannot": "यह निमंत्रण काम नहीं कर सकता",
+    "invite.as": "आप {email} से साइन इन हैं।",
+    "invite.lead": "आगे बढ़ने पर Education इस भूमिका में खुलेगा: {role}। फिर वहाँ निमंत्रण स्वीकार करें।",
+    "invite.go": "Education पर आगे बढ़ें",
+    "invite.unknown": "यह पहले ही इस्तेमाल हो चुका है, स्कूल ने वापस ले लिया है, या लिंक अधूरा है।",
+    "invite.email": "यह दूसरे ईमेल पते पर भेजा गया था। साइन आउट करके उस पते से साइन इन करें।",
+    "invite.school": "स्कूल अभी सत्यापित नहीं है, इसलिए उसके निमंत्रण से पहुँच नहीं मिल सकती। आप bkesari एडमिन से माँग सकते हैं।",
+    "invite.removed": "आपकी Education की पहुँच पहले हटाई गई थी। इसे सिर्फ़ bkesari एडमिन लौटा सकते हैं।",
+    "invite.unavailable": "अभी इसे जाँचा नहीं जा सका। कुछ मिनट बाद फिर कोशिश करें।"
   }
 }

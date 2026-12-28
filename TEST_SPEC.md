@@ -791,6 +791,11 @@ owner's address, and bad text, code requests and password guesses on the bkesari
 S2 **164**, eight suites skipped. #6a **441** in **37**; #6b clean; #6c the two warnings; #9a 46 pages; S5 **81**
 probes ok, smoke-dev.sh 32 / 0 / 0; S6 **32** ok; S7 **18** passed; `mobile/` `npm test` **29**.
 
+**School sign-ins and invitations (D-053)** (branch `feat/edu-school-sign-in`, 28 Dec 2026, macOS, Node 24, PostgreSQL 18): R1 **238**:
+`school-accounts.pg` 8, new (Education is a stand-in that checks the hub's signature itself). By hand, with the real hub and the real
+Education together: a student from the slip to the exam page, an invited parent, and a student making the account their own.
+portal-tester and edu-tester were **not** run on it.
+
 For reference, the suite as merged (before this spec, the same commit, clean tree): 80 tests,
 63 pass, 9 fail, 8 skip, all from the MySQL/SQLite `tests/db-dialects.test.js` that the move to
 PostgreSQL left behind; its assertions now live in `tracker.pg.test.js`.
