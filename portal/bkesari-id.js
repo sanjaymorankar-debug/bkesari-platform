@@ -20,9 +20,12 @@
        challenge; the app's WebView trades it at /mobile-auth/finish for its
        own session (GoKesari's src/server/mobile-auth.ts).
 
-   Roles: 'owner' for the built-in administrators (ATIP, and the top role in
-   every project), 'admin' for a confirmed address on HUB_OWNER_EMAILS
-   (decides access requests), else 'member'.
+     - a user ID (or email) and password: /auth/register, the link sent to the
+       email, then the password once more (D-052).
+
+   Roles: 'owner' for the built-in administrators and for a CONFIRMED address
+   on HUB_OWNER_EMAILS (D-052): the hub admin, ATIP, the top role in every
+   project, and the decisions on access requests. Everyone else: 'member'.
    ============================================================ */
 
 const crypto = require('crypto');
@@ -170,6 +173,7 @@ function createBkesariId({ db, env = process.env, secret, notify = {}, tier = ()
     db, key: 'bkesari', name: 'bkesari', base: '/account', cookie: 'bk_sid', cookiePath: '/', prefix: 'hub_',
     tables: { users: 'users', sessions: 'hub_sessions', resets: 'hub_password_resets', otp: 'hub_otp_codes', audit: 'hub_auth_audit_log', limits: 'hub_rate_limits' },
     allowSignUp: true, allowPasswordSignUp: false, methods: ['otp', 'password'],
+    usernames: true, registration: { table: 'hub_registrations', confirmPath: '/auth/confirm-email' }, resetPath: '/auth/reset-password',
     codeNote: 'This is your bkesari ID: one sign-in for every bkesari project.',
     notify, tier, log, secret: crypto.createHash('sha256').update(`bkesari-id|${key}`).digest('hex'),
     builtinAdmins: { role: 'owner', env },
@@ -181,14 +185,16 @@ function createBkesariId({ db, env = process.env, secret, notify = {}, tier = ()
   const origin = (req) => `${plainLocal(req) ? 'http' : 'https'}://${req.headers.host}`;
   const redirectUri = (req) => `${origin(req)}/auth/google/callback`;
 
+  /** Full access: a built-in administrator, or a confirmed address on HUB_OWNER_EMAILS. */
+  const isOwnerAccount = (u) => Boolean(u && (u.role === 'owner' || (u.email_verified && owners.has(String(u.email || '').toLowerCase()))));
+
   /** The signed-in person (with `role` resolved), or null. */
   async function currentUser(req) {
     const s = await auth.currentSession(req);
     if (!s) return null;
     const u = s.user;
     const email = String(u.email || '').toLowerCase();
-    let role = u.role === 'owner' ? 'owner' : 'member';
-    if (role !== 'owner' && u.email_verified && owners.has(email)) role = 'admin';
+    const role = isOwnerAccount(u) ? 'owner' : 'member';
     return { ...u, id: Number(u.id), email, role, csrf: s.csrf, sessionId: s.sessionId };
   }
 
@@ -380,7 +386,7 @@ ${continueUrl ? `<p><a class="k-btn k-btn--brand" href="${esc(continueUrl)}">Ret
     }));
   }
 
-  return { auth, mount, currentUser, googleEnabled: Boolean(google), googleEntry: (req, next) => (google ? googleEntry(req.headers['user-agent'], next) : null), ownerEmails: owners, createMobileCode, redeemMobileCode, safeNext };
+  return { auth, mount, currentUser, isOwnerAccount, googleEnabled: Boolean(google), googleEntry: (req, next) => (google ? googleEntry(req.headers['user-agent'], next) : null), ownerEmails: owners, createMobileCode, redeemMobileCode, safeNext };
 }
 
 module.exports = { createBkesariId, verifyIdToken, createJwks, googleConfig, ownerEmails, safeNext, appSchemes, googleEntry, GOOGLE_JWKS, GOOGLE_TOKEN };

@@ -1,6 +1,6 @@
 /* The bkesari ID's sign-in page (/auth/sign-in, D-039). "Continue with
-   Google" is a plain link; this file runs the email code, and the built-in
-   administrators' password (a username, not an email, in the first box).
+   Google" is a plain link; this file runs the password (with a user ID, an
+   email or a built-in administrator's username) and the email code.
    Talks to /account/api/auth with the CSRF token that API hands out. A file,
    not an inline script, so the hub's Content-Security-Policy holds. */
 (function () {
@@ -37,40 +37,44 @@
 
   session().catch(() => {});
 
-  // A username (no @) is a built-in administrator: ask for the password instead of a code.
+  const form = $('si-send');
   const idInput = $('si-email');
-  const passField = $('si-pass-field');
-  const sendBtn = $('si-send-btn');
-  const sendLabel = sendBtn.textContent;
-  idInput.addEventListener('input', () => {
-    const user = idInput.value.trim() !== '' && !idInput.value.includes('@');
-    passField.hidden = !user;
-    sendBtn.textContent = user ? (document.documentElement.lang === 'en' ? 'Sign in' : sendLabel) : sendLabel;
-  });
 
-  $('si-send').addEventListener('submit', async (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     err('');
-    const value = idInput.value.trim();
-    if (!value) { err(idInput.getAttribute('aria-label') || 'Enter your email.'); idInput.focus(); return; }
-    busy(e.target, true);
+    const identifier = idInput.value.trim();
+    if (!identifier) { idInput.focus(); return; }
+    if (!$('si-pass').value) { err(form.getAttribute('data-need-password')); $('si-pass').focus(); return; }
+    busy(form, true);
     try {
-      if (!value.includes('@')) {
-        await call('/sign-in', { identifier: value, password: $('si-pass').value });
-        return done();
-      }
+      await call('/sign-in', { identifier, password: $('si-pass').value });
+      return done();
+    } catch (ex) {
+      err(ex.message);
+    }
+    busy(form, false);
+  });
+
+  $('si-code-btn').addEventListener('click', async () => {
+    err('');
+    const value = idInput.value.trim();
+    if (!value.includes('@')) { err(form.getAttribute('data-need-email')); idInput.focus(); return; }
+    const btn = $('si-code-btn');
+    btn.setAttribute('aria-busy', 'true');
+    try {
       email = value;
       const r = await call('/otp/send', { email, purpose: 'sign-in' });
       const sent = $('si-sent');
       sent.textContent = (sent.getAttribute('data-template') || '').replace('{email}', email);
       if (r.devCode) { const d = $('si-dev'); d.textContent = `Dev server only — your code is ${r.devCode}`; d.hidden = false; }
-      e.target.hidden = true;
+      form.hidden = true;
       $('si-verify').hidden = false;
       $('si-code').focus();
     } catch (ex) {
       err(ex.message);
     }
-    busy(e.target, false);
+    btn.removeAttribute('aria-busy');
   });
 
   $('si-verify').addEventListener('submit', async (e) => {
