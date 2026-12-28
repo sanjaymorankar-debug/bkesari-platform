@@ -10,6 +10,7 @@ use App\Models\ComplaintResponse;
 use App\Models\ComplaintStatusHistory;
 use App\Models\IdentityAccessLog;
 use App\Models\OfficerJurisdiction;
+use App\Models\RetaliationReport;
 use App\Models\SafeguardingEvent;
 use App\Models\SafeguardingReport;
 use App\Models\School;
@@ -461,7 +462,7 @@ class AnonymizationTest extends TestCase
      * The invariant above, proved to actually detect each link it claims to
      * cover. A blanket query is only worth what its joins are: one wrong
      * column name and it passes every run while the leak it exists to catch
-     * sits in the table. So each of the ten relations is planted with a row
+     * sits in the table. So each of the eleven relations is planted with a row
      * that *is* the leak, and the invariant must trip for every one.
      *
      * This is what the per-action tests cannot give: they cover the writers
@@ -499,6 +500,17 @@ class AnonymizationTest extends TestCase
             'description' => 'A detailed account of the concern, long enough to be actionable.',
         ]);
 
+        $retaliation = RetaliationReport::create([
+            'school_id' => $school->id,
+            'district_id' => $school->district_id,
+            'state_id' => $school->state_id,
+            'anonymous_ref' => $complaint->anonymous_ref,
+            'submitted_role' => 'parent',
+            'category' => 'threats',
+            'description' => 'A detailed account of the concern, long enough to be actionable.',
+            'status' => 'submitted',
+        ]);
+
         // Clean to start with: nothing in this fixture names the submitter.
         $this->assertNoRowNamesASubmitterBesideTheirOwnAnonymousRecord();
 
@@ -525,6 +537,10 @@ class AnonymizationTest extends TestCase
             'audit_logs -> appeals' => fn () => AuditLog::create([
                 'user_id' => $id, 'action' => 'appeal.decided',
                 'auditable_type' => Appeal::class, 'auditable_id' => $appeal->id,
+            ]),
+            'audit_logs -> retaliation_reports' => fn () => AuditLog::create([
+                'user_id' => $id, 'action' => 'retaliation_report.status_updated',
+                'auditable_type' => RetaliationReport::class, 'auditable_id' => $retaliation->id,
             ]),
             'safeguarding_reports.assigned_officer_user_id' => fn () => $report->forceFill(['assigned_officer_user_id' => $id])->save(),
             'safeguarding_reports.external_report_acknowledged_by' => fn () => $report->forceFill(['external_report_acknowledged_by' => $id])->save(),

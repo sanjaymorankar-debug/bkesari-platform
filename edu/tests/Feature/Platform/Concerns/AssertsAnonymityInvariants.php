@@ -4,6 +4,7 @@ namespace Tests\Feature\Platform\Concerns;
 
 use App\Models\Appeal;
 use App\Models\Complaint;
+use App\Models\RetaliationReport;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -92,9 +93,10 @@ trait AssertsAnonymityInvariants
             'identity_access_logs.officer_user_id' => $viaOwnRef('identity_access_logs', 'il', 'officer_user_id'),
             'appeals.reviewed_by_user_id' => $viaOwnRef('appeals', 'ap', 'reviewed_by_user_id'),
 
-            // The trail itself, for both auditable types that carry a ref.
+            // The trail itself, for each auditable type an officer acts on that carries a ref.
             'audit_logs -> complaints' => $auditVia('complaints', Complaint::class),
             'audit_logs -> appeals' => $auditVia('appeals', Appeal::class),
+            'audit_logs -> retaliation_reports' => $auditVia('retaliation_reports', RetaliationReport::class),
 
             // Safeguarding: three actor columns in the report's own row, and
             // the case trail, which records even an open.
