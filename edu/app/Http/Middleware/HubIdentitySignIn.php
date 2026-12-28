@@ -9,6 +9,8 @@ use App\Models\TeacherProfile;
 use App\Models\User;
 use App\Support\BuiltinAdmins;
 use App\Support\HubIdentity;
+use App\Support\HubNotice;
+use App\Support\StudentLogins;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -71,7 +73,13 @@ class HubIdentitySignIn
             $this->signIn($request, $identity);
         }
 
-        return $next($request);
+        $response = $next($request);
+
+        if ($identity !== null) {
+            app(HubNotice::class)->writeTo($response);
+        }
+
+        return $response;
     }
 
     private function signIn(Request $request, HubIdentity $identity): void
@@ -129,6 +137,22 @@ class HubIdentitySignIn
         }
 
         $user = User::where('email', $identity->email)->first();
+
+        // A student whose school made the sign-in (D-053). The hub sends this
+        // address only after Education accepted the password, and nobody can
+        // register it there, so it needs no confirmation. Never a new account.
+        if (StudentLogins::isStudentAddress($identity->email)) {
+            if ($user === null || ! $user->isSchoolMade() || $identity->role() !== 'student') {
+                $this->refuse($identity, 'a school sign-in that no longer exists here', $user);
+
+                return null;
+            }
+
+            $user->forceFill(['hub_user_id' => $identity->hubUserId])->save();
+
+            return $user;
+        }
+
         if ($user !== null) {
             if ($user->email_verified_at === null) {
                 // Someone may have signed up with this person's address; the

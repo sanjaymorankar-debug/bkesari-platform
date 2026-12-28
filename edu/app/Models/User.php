@@ -3,10 +3,13 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Support\HubNotice;
+use App\Support\StudentLogins;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -37,6 +40,20 @@ class User extends Authenticatable
             if ($user->isDirty('email_verified_at') && $user->email_verified_at !== null) {
                 $user->managed_by_school_id = null;
             }
+
+            // The bkesari hub has a session of its own for a student whose
+            // school made the sign-in: it hears of a new password, and of the
+            // student's own email, from here (HubNotice).
+            if (! $user->exists || $user->hub_user_id === null || ! StudentLogins::isStudentAddress($user->getOriginal('email'))) {
+                return;
+            }
+
+            if ($user->isDirty('email') && ! StudentLogins::isStudentAddress($user->email)) {
+                $user->hub_user_id = null;
+                app(HubNotice::class)->ownEmail($user->email);
+            } elseif ($user->isDirty('password')) {
+                app(HubNotice::class)->passwordChanged($user->hub_user_id);
+            }
         });
     }
 
@@ -44,6 +61,11 @@ class User extends Authenticatable
     public function isSchoolMade(): bool
     {
         return $this->managed_by_school_id !== null;
+    }
+
+    public function managingSchool(): BelongsTo
+    {
+        return $this->belongsTo(School::class, 'managed_by_school_id');
     }
 
     public function parentProfile(): HasOne

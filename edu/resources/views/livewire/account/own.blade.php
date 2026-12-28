@@ -83,6 +83,7 @@ new #[Layout('layouts.app')] class extends Component
         <div class="bg-white rounded-lg shadow p-6 space-y-3 text-sm text-gray-700">
             <p>Your school made this sign-in, and it can reset the password. So this account opens your school pages, but not private things such as complaints, ratings, and your growth and health records.</p>
             <p>Add an email address that only you read. After that nobody at the school can get into this account, and everything opens.</p>
+            <p>From then on you sign in at bkesari.com with your email: ask for a code, or use Google. “Forgot password?” there sets a password for it.</p>
             <p>If you or someone else is not safe, you do not have to wait. Call Childline on 1098 at any hour, free, or the police on 112. You can also open your school’s page and choose to report a serious concern.</p>
         </div>
         @if ($sentTo === '')

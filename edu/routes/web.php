@@ -2,7 +2,9 @@
 
 use App\Http\Controllers\ComplaintEvidenceController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\HubCallController;
 use App\Http\Controllers\ShellController;
+use App\Http\Middleware\VerifyHubCall;
 use Illuminate\Support\Facades\Route;
 use Livewire\Volt\Volt;
 
@@ -25,6 +27,12 @@ Route::get('shell/me', [ShellController::class, 'me'])->name('shell.me');
 // Accessible to guests and authenticated users alike — an invitation link
 // is often the recipient's very first visit to the site.
 Volt::route('invitations/{token}', 'invitations.show')->name('invitations.show');
+
+// Asked by the bkesari hub alone, server to server, signed (D-053).
+Route::middleware(VerifyHubCall::class)->withoutMiddleware('web')->group(function () {
+    Route::post('hub/school-sign-in', [HubCallController::class, 'schoolSignIn'])->name('hub.school-sign-in');
+    Route::post('hub/invitation', [HubCallController::class, 'invitation'])->name('hub.invitation');
+});
 
 Route::get('dashboard', DashboardController::class)
     ->middleware(['auth', 'verified'])

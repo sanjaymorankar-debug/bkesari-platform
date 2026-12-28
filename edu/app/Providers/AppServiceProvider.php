@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Routing\BasePathRedirector;
 use App\Routing\BasePathSignedUploadUrl;
+use App\Support\HubNotice;
 use Facades\Livewire\Features\SupportFileUploads\GenerateSignedUploadUrl as SignedUploadUrl;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -18,6 +19,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // One per request: what this response has to tell the hub.
+        $this->app->scoped(HubNotice::class);
+
         if ($this->publishedPath() === '') {
             return;
         }

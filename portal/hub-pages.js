@@ -231,7 +231,8 @@ ${google ? `<a class="k-btn k-btn--brand k-btn--block hub-google" href="${esc(go
 <p class="hub-or k-muted"><span>${esc(t(lang, 'id.or'))}</span></p>` : ''}
 <form id="si-send" novalidate data-need-password="${esc(t(lang, 'id.needPassword'))}" data-need-email="${esc(t(lang, 'id.needEmail'))}">
 <div class="k-field"><label class="k-label" for="si-email">${esc(t(lang, 'id.identifier'))}</label>
-<input class="k-input" id="si-email" type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required aria-describedby="si-err"></div>
+<input class="k-input" id="si-email" type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required aria-describedby="si-school si-err">
+<p class="k-hint" id="si-school">${esc(t(lang, 'id.schoolHint'))}</p></div>
 <div class="k-field" id="si-pass-field"><label class="k-label" for="si-pass">${esc(t(lang, 'id.password'))}</label>
 <input class="k-input" id="si-pass" type="password" autocomplete="current-password" maxlength="200" aria-describedby="si-err"></div>
 <button class="${sendClass}" type="submit" id="si-send-btn">${esc(t(lang, 'id.signInBtn'))}</button>
