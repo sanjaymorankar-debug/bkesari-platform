@@ -523,8 +523,16 @@ class CompetitiveExamTest extends TestCase
         $kept = $this->submitted($classmate, $exam, [1 => [0]]);
 
         $service = app(DataSubjectRequestService::class);
+        $officer = User::factory()->create()->assignRole('data_protection_officer');
+
+        // In class 8 now, at a school that keeps no classes here: Std 12 ends in five years.
+        $this->travel(4)->years();
+        $early = $service->fulfilErasure($officer, $service->submit($student, $student->id, 'erasure', ['competitive_exams']));
+        $this->assertSame(['refused', 'kept', 2], [$early->status, $early->outcome_by_category['competitive_exams']['result'], ExamAttempt::count()]);
+        $this->travel(13)->months();
+
         $request = $service->submit($student, $student->id, 'erasure', ['competitive_exams']);
-        $service->fulfilErasure(User::factory()->create()->assignRole('data_protection_officer'), $request);
+        $service->fulfilErasure($officer, $request);
 
         $this->assertSame(['result' => 'erased', 'records' => 1], $request->fresh()->outcome_by_category['competitive_exams']);
 

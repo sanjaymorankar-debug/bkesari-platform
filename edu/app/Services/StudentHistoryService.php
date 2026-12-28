@@ -6,6 +6,7 @@ use App\Models\ClassEnrolment;
 use App\Models\ExamAttempt;
 use App\Models\SchoolReportCard;
 use App\Models\SchoolYear;
+use App\Models\StudentSchoolRelationship;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -66,6 +67,23 @@ class StudentHistoryService
             'full' => $sat->get($y, collect())->where('kind', 'full')->pluck('id'),
             'short' => $sat->get($y, collect())->where('kind', 'topic')->pluck('id'),
         ]);
+    }
+
+    /**
+     * Whether any school still has this student. A school with classes here says
+     * so by the class they are in. At one without, a verified student counts
+     * until the year they would finish Std 12, so nobody is kept for ever.
+     */
+    public function isStudying(int $studentUserId): bool
+    {
+        if (ClassEnrolment::where('student_user_id', $studentUserId)->whereNull('ended_on')->exists()) {
+            return true;
+        }
+
+        return StudentSchoolRelationship::where('user_id', $studentUserId)->where('status', 'verified')
+            ->whereNotIn('school_id', ClassEnrolment::where('student_user_id', $studentUserId)->select('school_id'))->get()
+            ->contains(fn (StudentSchoolRelationship $link): bool => Carbon::parse($link->verified_at ?? $link->created_at)
+                ->addYears(13 - min(12, ExamAccessService::standardFrom($link->class_grade) ?? 1))->isFuture());
     }
 
     /** Marked papers this person may see. */
