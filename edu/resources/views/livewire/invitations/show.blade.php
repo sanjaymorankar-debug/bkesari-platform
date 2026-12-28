@@ -143,8 +143,10 @@ new #[Layout('layouts.guest')] class extends Component
         }
 
         $relationship = match ($this->invitation->role) {
+            // An invitation for a named child links that child, beside any brother or sister.
             'parent' => ParentSchoolRelationship::updateOrCreate(
-                ['user_id' => $user->id, 'school_id' => $this->invitation->school_id],
+                ['user_id' => $user->id, 'school_id' => $this->invitation->school_id,
+                    ...($this->invitation->student_user_id ? ['student_user_id' => $this->invitation->student_user_id] : [])],
                 ['status' => 'verified', 'verified_at' => now()]
             ),
             'student' => StudentSchoolRelationship::updateOrCreate(

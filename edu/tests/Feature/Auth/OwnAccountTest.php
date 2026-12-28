@@ -306,22 +306,25 @@ class OwnAccountTest extends TestCase
             ->assertSee('src="https://bkesari.com/shared/menu.js"', false);
     }
 
-    public function test_phones_get_at_most_four_role_aware_items(): void
+    public function test_phones_get_at_most_four_places_and_more(): void
     {
-        $count = fn (string $html) => preg_match('/<nav class="k-bottomnav".*?<\/nav>/s', $html, $m) ? substr_count($m[0], '<a ') : 0;
+        $bar = fn (string $html): string => preg_match('/<nav class="k-bottomnav.*?<\/nav>/s', $html, $m) ? $m[0] : '';
+        // The places on the bar itself, without what is under More.
+        $places = fn (string $html): int => substr_count(strstr($bar($html), '<details', true) ?: $bar($html), '<a ');
 
-        $this->assertSame(4, $count($this->get('/')->getContent()));
+        $this->assertSame(4, $places($this->get('/')->getContent()));
 
         $parent = User::factory()->create();
         $parent->assignRole('parent');
         $html = $this->actingAs($parent)->get(route('dashboard.parent'))->getContent();
-        $this->assertSame(4, $count($html));
-        $this->assertMatchesRegularExpression('/k-bottomnav.*'.preg_quote(route('schools.index'), '/').'.*Alerts.*Profile/s', $html);
+        $this->assertLessThanOrEqual(4, $places($html));
+        $this->assertStringContainsString(route('schools.index'), $bar($html));
+        $this->assertMatchesRegularExpression('/<details.*'.preg_quote(route('notifications.index'), '/').'.*'.preg_quote(route('profile'), '/').'.*wire:click="logout"/s', $bar($html));
 
         $student = User::factory()->create();
         $student->assignRole('student');
         $html = $this->actingAs($student)->get(route('dashboard.student'))->getContent();
-        $this->assertSame(4, $count($html));
-        $this->assertMatchesRegularExpression('/k-bottomnav.*'.preg_quote(route('growth.show', $student), '/').'/s', $html);
+        $this->assertLessThanOrEqual(4, $places($html));
+        $this->assertStringContainsString(route('growth.show', $student), $bar($html));
     }
 }

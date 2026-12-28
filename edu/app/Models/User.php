@@ -25,7 +25,25 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'password_change_required' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Confirming an email makes the account its owner's: the school that
+        // made it can no longer reset it (StudentAccountService).
+        static::saving(function (User $user): void {
+            if ($user->isDirty('email_verified_at') && $user->email_verified_at !== null) {
+                $user->managed_by_school_id = null;
+            }
+        });
+    }
+
+    /** A school made this sign-in and can still get into it (LimitSchoolMadeAccounts). */
+    public function isSchoolMade(): bool
+    {
+        return $this->managed_by_school_id !== null;
     }
 
     public function parentProfile(): HasOne

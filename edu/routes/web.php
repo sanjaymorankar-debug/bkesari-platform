@@ -64,6 +64,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('schools/{school}/facilities/rate', 'facilities.rate')->name('facilities.rate')->middleware('role:parent|student');
     Volt::route('schools/{school}/courses/rate', 'courses.rate')->name('courses.rate')->middleware('role:parent|student');
 
+    // School ERP (SCHOOL_ERP_PLAN.md). No role middleware: SchoolErpAccess
+    // decides per school, class and child inside each component.
+    Volt::route('schools/{school}/import-students', 'school-erp.import')->name('school-erp.import');
+    Volt::route('schools/{school}/new-year', 'school-erp.new-year')->name('school-erp.new-year');
+    Volt::route('schools/{school}/timetable', 'school-erp.timetable')->name('school-erp.timetable');
+    Volt::route('schools/{school}/notices', 'school-erp.notices')->name('school-erp.notices');
+    Volt::route('schools/{school}/classes', 'school-erp.classes')->name('school-erp.classes');
+    Volt::route('school-classes/{class}', 'school-erp.class')->name('school-erp.class');
+    Volt::route('schools/{school}/attendance', 'school-erp.attendance')->name('school-erp.attendance');
+    Volt::route('schools/{school}/leave', 'school-erp.leave')->name('school-erp.leave');
+    Volt::route('schools/{school}/students/{student}', 'school-erp.student')->name('school-erp.student');
+    Volt::route('schools/{school}/school-exams', 'school-erp.exams')->name('school-erp.exams');
+    Volt::route('school-exams/{exam}', 'school-erp.exam')->name('school-erp.exam');
+    Volt::route('school-exam-papers/{paper}', 'school-erp.paper')->name('school-erp.paper');
+    Volt::route('report-cards/{card}', 'school-erp.report-card')->name('school-erp.report-card');
+
     // Competitive exams (Std 4 to 12). No role middleware: who may set, sit or
     // see a paper depends on the school and the child, and ExamAccessService
     // decides that inside each component. An address whose id is not a number the
@@ -126,6 +142,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('complaints.evidence.download');
 
     Route::view('profile', 'profile')->name('profile');
+    // Where "I need help" goes, for every age and every kind of account.
+    Volt::route('help', 'help')->name('help')->middleware('role:student');
+    Volt::route('account/password', 'account.password')->name('account.password');
+    Volt::route('account/own', 'account.own')->name('account.own');
 
     Volt::route('settings/two-factor', 'settings.two-factor')->name('settings.two-factor')
         ->middleware('role:school_admin|district_officer|state_officer|national_admin|system_admin');

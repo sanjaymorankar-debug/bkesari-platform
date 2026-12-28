@@ -4,6 +4,7 @@ namespace App\Livewire\Forms;
 
 use App\Support\Attempts;
 use App\Support\BuiltinAdmins;
+use App\Support\StudentLogins;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
@@ -46,7 +47,7 @@ class LoginForm extends Form
      */
     public function emailRules(): array
     {
-        return BuiltinAdmins::username($this->email) !== null
+        return BuiltinAdmins::username($this->email) !== null || StudentLogins::username($this->email) !== null
             ? ['required', 'string']
             : ['required', 'string', 'email'];
     }
@@ -125,7 +126,11 @@ class LoginForm extends Form
             return false;
         }
 
-        return Auth::attempt($this->only(['email', 'password']), $this->remember);
+        // A student whose school made the sign-in types the user name on the slip.
+        $student = StudentLogins::username($this->email);
+        $email = $student === null ? $this->email : StudentLogins::emailFor($student);
+
+        return Auth::attempt(['email' => $email, 'password' => $this->password], $this->remember);
     }
 
     /**
@@ -165,7 +170,7 @@ class LoginForm extends Form
      */
     protected function throttleKey(): string
     {
-        $who = BuiltinAdmins::username($this->email) ?? Str::lower($this->email);
+        $who = BuiltinAdmins::username($this->email) ?? StudentLogins::username($this->email) ?? Str::lower($this->email);
 
         return Str::transliterate($who.'|'.request()->ip());
     }
