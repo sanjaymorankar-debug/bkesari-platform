@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Mechanisms\FrontendAssets\FrontendAssets;
 
+use function Livewire\on;
+
 class AppServiceProvider extends ServiceProvider
 {
     /**
@@ -39,11 +41,29 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->keepRenderMethodsOffTheBrowser();
+
         if ($this->publishedPath() === '') {
             return;
         }
 
         $this->serveUnderBasePath();
+    }
+
+    /**
+     * Refuses browser calls to the methods a page is rendered with.
+     *
+     * Livewire lets a browser call any public method of a component and sends
+     * back what it returns. Volt needs `with()` to be public, so without this
+     * its answer, whole records included, could be had without the page's own
+     * choice of what to show. Rendering calls these methods directly and never
+     * passes through here.
+     */
+    private function keepRenderMethodsOffTheBrowser(): void
+    {
+        on('call', function ($component, $method): void {
+            abort_if(in_array(strtolower((string) $method), ['with', 'rendering', 'rendered'], true), 403);
+        });
     }
 
     /**
