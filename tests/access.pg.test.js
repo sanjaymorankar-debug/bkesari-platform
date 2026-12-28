@@ -273,7 +273,7 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
     assert.equal((await b.fetch('POST', `/hub/api/admin/access/requests/${made.json.id}/approve`, { json: {}, csrf })).status, 403);
 
     const admin = await googleUser(ADMIN);
-    assert.equal(admin.me.user.role, 'admin', 'a confirmed address on HUB_OWNER_EMAILS');
+    assert.equal(admin.me.user.role, 'owner', 'a confirmed address on HUB_OWNER_EMAILS has full access (D-052)');
     assert.equal(admin.me.admin, true);
     const queue = await admin.b.fetch('GET', '/admin/access', { headers: html });
     assert.equal(queue.status, 200);
@@ -448,8 +448,203 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
     const x = new Browser(base);
     const xs = await x.fetch('GET', '/account/api/auth/session');
     assert.equal((await x.fetch('POST', '/account/api/auth/sign-in', { json: { identifier: 'sonalimorankar', password: 'wrong' }, csrf: xs.json.csrf, headers: { 'x-forwarded-for': nextIp() } })).status, 401);
-    // No password sign-up for anyone else: the bkesari ID is Google or the email code.
+    // No sign-up that skips the emailed link: registering is /register (D-052).
     assert.equal((await x.fetch('POST', '/account/api/auth/sign-up', { json: { email: 'new@example.com', password: 'Some-password-123' }, csrf: xs.json.csrf })).status, 403);
+  });
+
+  /** One JSON call to the bkesari ID's API from this browser, from an address of its own. */
+  async function idCall(b, path, json) {
+    const s = await b.fetch('GET', '/account/api/auth/session');
+    return b.fetch('POST', `/account/api/auth${path}`, { json, csrf: s.json.csrf, headers: { 'x-forwarded-for': nextIp() } });
+  }
+  const linkToken = (email) => /token=([A-Za-z0-9_-]+)/.exec(outbox.filter((m) => m.to === email).pop().text)[1];
+  const PW = 'Correct-horse-9';
+
+  test('registering: user ID, email and password; no account until the emailed link is opened and the password typed again; then either name signs in', async () => {
+    const b = new Browser(base);
+    assert.match((await b.fetch('GET', '/auth/register', { headers: html })).text, /data-register="register"/);
+    for (const [bad, status] of [[{ username: 'ab' }, 400], [{ username: '9876543210' }, 400], [{ username: 'has space' }, 400], [{ username: 'admin' }, 409],
+      [{ username: 'smorankar' }, 409], [{ email: 'nope' }, 400], [{ email: 'smorankar@builtin.bkesari.com' }, 400], [{ password: 'short' }, 400]]) {
+      const r = await idCall(b, '/register', { username: 'neha.k', email: 'neha@example.com', password: PW, ...bad });
+      assert.equal(r.status, status, `${JSON.stringify(bad)}: ${r.text}`);
+    }
+    outbox.length = 0;
+    const made = await idCall(b, '/register', { username: 'Neha.K', email: 'Neha@Example.com', name: 'Neha', password: PW });
+    assert.equal(made.status, 202, made.text);
+    assert.equal(made.json.devLink, undefined, 'the link goes to the inbox only');
+    assert.equal(await db.get("SELECT 1 FROM users WHERE email = 'neha@example.com'"), null, 'no account yet');
+    assert.equal(b.get('bk_sid'), null, 'and no session');
+    assert.equal((await idCall(b, '/sign-in', { identifier: 'neha.k', password: PW })).status, 401);
+    const token = linkToken('neha@example.com');
+    const stored = await db.get("SELECT * FROM hub_registrations WHERE email = 'neha@example.com'");
+    assert.notEqual(stored.token_hash, token);
+    assert.match(stored.password_hash, /^\$2/);
+
+    // The link only shows a page: a mail scanner that opens it makes nothing.
+    const page = await b.fetch('GET', `/auth/confirm-email?token=${token}`, { headers: html });
+    assert.match(page.text, /data-register="confirm"/);
+    assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(await db.get("SELECT 1 FROM users WHERE email = 'neha@example.com'"), null);
+    assert.equal((await idCall(b, '/register/complete', { token, password: 'not-the-password' })).status, 400);
+    const done = await idCall(b, '/register/complete', { token, password: PW });
+    assert.equal(done.status, 201, done.text);
+    assert.equal(done.json.user.username, 'neha.k');
+    assert.equal(done.json.user.emailVerified, true);
+    const me = (await b.fetch('GET', '/hub/api/me')).json;
+    assert.equal(me.user.role, 'member', 'registering gives no access by itself');
+    assert.equal((await b.fetch('GET', '/edu/', { headers: html })).location, '/access/request?project=edu');
+    assert.equal((await b.fetch('GET', '/auth/register', { headers: html })).location, '/account');
+    assert.equal((await idCall(new Browser(base), '/register/complete', { token, password: PW })).status, 400, 'the link works once');
+    assert.match((await b.fetch('GET', `/auth/confirm-email?token=${token}`, { headers: html })).text, /expired or was already used/);
+
+    for (const identifier of ['neha.k', 'NEHA.K', 'neha@example.com']) assert.equal((await idCall(new Browser(base), '/sign-in', { identifier, password: PW })).status, 200, identifier);
+    assert.equal((await idCall(new Browser(base), '/register', { username: 'neha.k', email: 'other@example.com', password: PW })).json.code, 'username_taken');
+
+    // An address that already has an account: the same answer on screen, and only the inbox is told.
+    const x = new Browser(base);
+    outbox.length = 0;
+    const again = await idCall(x, '/register', { username: 'neha.two', email: 'neha@example.com', password: 'Another-pass-1' });
+    assert.deepEqual([again.status, again.json], [made.status, made.json]);
+    assert.match(outbox[0].subject, /already have/);
+    assert.doesNotMatch(outbox[0].text, /token=/);
+  });
+
+  test('registering with someone else\'s address gives the stranger nothing, and five wrong passwords spend the link', async () => {
+    const stranger = new Browser(base);
+    await idCall(stranger, '/register', { username: 'stranger1', email: ADMIN.replace('admin@', 'target@'), password: 'Stranger-pass-1' });
+    const token = linkToken('target@example.com');
+    const owner = new Browser(base);
+    for (let i = 0; i < 5; i += 1) assert.equal((await idCall(owner, '/register/complete', { token, password: `guess-number-${i}` })).status, 400);
+    assert.equal((await idCall(stranger, '/register/complete', { token, password: 'Stranger-pass-1' })).json.code, 'token', 'spent, even with the right password');
+    assert.equal(await db.get("SELECT 1 FROM users WHERE email = 'target@example.com'"), null);
+    // The address is not blocked: its owner signs up by code as before.
+    await codeUser('target@example.com');
+
+    // A user ID taken while the link waited: choose another, and the link still works.
+    await idCall(stranger, '/register', { username: 'wanted.id', email: 'late@example.com', password: PW });
+    await db.run("UPDATE users SET username = 'wanted.id' WHERE email = 'target@example.com'");
+    const t2 = linkToken('late@example.com');
+    const late = new Browser(base);
+    assert.equal((await idCall(late, '/register/complete', { token: t2, password: PW })).json.code, 'username_taken');
+    assert.equal((await idCall(late, '/register/complete', { token: t2, password: PW, username: 'late.id' })).status, 201);
+    // An expired link makes nothing.
+    await idCall(stranger, '/register', { username: 'too.late', email: 'expired@example.com', password: PW });
+    await db.run("UPDATE hub_registrations SET expires_at = now() - interval '1 minute' WHERE email = 'expired@example.com'");
+    assert.equal((await idCall(late, '/register/complete', { token: linkToken('expired@example.com'), password: PW })).status, 400);
+  });
+
+  test('an account made by email code chooses a user ID and password on /account; "Forgot password" sets a new one from the emailed link', async () => {
+    const { b } = await codeUser('meena@example.com');
+    assert.match((await b.fetch('GET', '/account', { headers: html })).text, /data-register="account"/);
+    assert.equal((await idCall(b, '/account', { username: 'late.id' })).status, 409, 'someone else\'s');
+    assert.equal((await idCall(b, '/account', { username: 'sonalimorankar' })).status, 409);
+    const elsewhere = await codeUser('meena@example.com');
+    assert.equal((await idCall(b, '/account', { username: 'meena', newPassword: PW })).status, 200);
+    assert.equal((await elsewhere.b.fetch('GET', '/hub/api/me')).json.user, null, 'a new password ends the sessions elsewhere');
+    assert.equal((await b.fetch('GET', '/hub/api/me')).json.user.email, 'meena@example.com', 'but not this one');
+    assert.equal((await idCall(b, '/account', { newPassword: 'Changed-pass-1' })).status, 400, 'a change needs the current password');
+    assert.equal((await idCall(new Browser(base), '/sign-in', { identifier: 'meena', password: PW })).status, 200);
+
+    assert.equal((await idCall(new Browser(base), '/password/forgot', { email: 'meena@example.com' })).status, 200);
+    const mail = outbox.filter((m) => m.to === 'meena@example.com').pop();
+    assert.match(mail.text, /\/auth\/reset-password\?token=/);
+    assert.match((await b.fetch('GET', `/auth/reset-password?token=${linkToken('meena@example.com')}`, { headers: html })).text, /data-register="reset"/);
+    assert.equal((await idCall(new Browser(base), '/password/reset', { token: linkToken('meena@example.com'), password: 'Brand-new-pass-1' })).status, 200);
+    assert.equal((await b.fetch('GET', '/hub/api/me')).json.user, null, 'every session ends');
+    assert.equal((await idCall(new Browser(base), '/sign-in', { identifier: 'meena', password: PW })).status, 401);
+    assert.equal((await idCall(new Browser(base), '/sign-in', { identifier: 'meena', password: 'Brand-new-pass-1' })).status, 200);
+  });
+
+  test('an owner\'s address a stranger put on their own account: once its owner resets the password, the stranger\'s mobile opens nothing', async () => {
+    // The stranger's account, opened with their mobile, claims an owner address nobody has confirmed.
+    const OWNER2 = ADMIN;
+    const held = await db.get('SELECT id FROM users WHERE email = $1', [OWNER2]);
+    if (held) await db.run('UPDATE users SET email = NULL, mobile = $2 WHERE id = $1', [held.id, '9000000001']);
+    try {
+      const { id } = await db.get("INSERT INTO users (email, mobile, mobile_verified) VALUES ($1, '9876500001', TRUE) RETURNING id", [OWNER2]);
+      const owner = new Browser(base);
+      // Registering tells the inbox to use "Forgot password": that is how the owner gets here.
+      outbox.length = 0;
+      assert.equal((await idCall(owner, '/register', { username: 'the.owner', email: OWNER2, password: PW })).status, 202);
+      assert.match(outbox[0].text, /Forgot password/);
+      await idCall(owner, '/password/forgot', { email: OWNER2 });
+      assert.equal((await idCall(owner, '/password/reset', { token: linkToken(OWNER2), password: PW })).status, 200);
+      const row = await db.get('SELECT mobile, mobile_verified, email_verified FROM users WHERE id = $1', [id]);
+      assert.deepEqual({ ...row }, { mobile: null, mobile_verified: false, email_verified: true });
+      // A reset of a confirmed address leaves the person's own mobile alone.
+      await db.run("UPDATE users SET mobile = '9876500001', mobile_verified = TRUE WHERE id = $1", [id]);
+      await idCall(owner, '/password/forgot', { email: OWNER2 });
+      assert.equal((await idCall(owner, '/password/reset', { token: linkToken(OWNER2), password: PW })).status, 200);
+      assert.equal((await db.get('SELECT mobile FROM users WHERE id = $1', [id])).mobile, '9876500001');
+      await db.run('DELETE FROM users WHERE id = $1', [id]);
+    } finally { if (held) await db.run('UPDATE users SET email = $2, mobile = NULL WHERE id = $1', [held.id, OWNER2]); }
+  });
+
+  test('the bkesari ID\'s API: bad text is a 400, a code request never says who has an account, and guesses at the current password are limited', async () => {
+    const good = { username: 'nul.test', email: 'nul@example.com', name: 'N', password: PW };
+    for (const bad of [{ name: 'a\u0000b' }, { email: 'a\u0000b@example.com' }, { username: { a: 1 } }, { name: { toString: 1 } }]) {
+      assert.equal((await idCall(new Browser(base), '/register', { ...good, ...bad })).status, 400, JSON.stringify(bad));
+    }
+    for (const path of ['/sign-in', '/otp/send', '/password/forgot']) {
+      assert.equal((await idCall(new Browser(base), path, { identifier: 'a\u0000@example.com', email: 'a\u0000@example.com', password: 'x' })).status, 400, path);
+    }
+    const { b } = await codeUser('guessed@example.com');
+    const known = await idCall(new Browser(base), '/otp/send', { email: 'guessed@example.com' });
+    const unknown = await idCall(new Browser(base), '/otp/send', { email: 'never.seen@example.com' });
+    assert.deepEqual([known.status, known.json], [unknown.status, unknown.json]);
+
+    assert.equal((await idCall(b, '/account', { newPassword: PW })).status, 200, 'the first password needs no other');
+    const tries = [];
+    for (let i = 0; i < 11; i += 1) tries.push((await idCall(b, '/account', { newPassword: 'Changed-pass-1', currentPassword: `guess-${i}` })).status);
+    assert.deepEqual(tries, [...Array(10).fill(400), 429]);
+    assert.equal((await idCall(b, '/account', { newPassword: 'Changed-pass-1', currentPassword: PW })).status, 429, 'even with the right one');
+
+    const s = await b.fetch('GET', '/account/api/auth/session');
+    assert.equal((await b.fetch('POST', '/hub/api/access/requests', { json: { project: 'edu', role: 'student', note: 'a\u0000b' }, csrf: s.json.csrf })).status, 201, 'a NUL in the note is dropped');
+  });
+
+  test('an emailed link leads to this site, whatever Host the request claims', async () => {
+    const http1 = (host) => new Promise((resolve, reject) => {
+      const token = 'c'.repeat(32);
+      const body = JSON.stringify({ email: 'meena@example.com' });
+      const r = http.request(`${base}/account/api/auth/password/forgot`, { method: 'POST', headers: { host, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), cookie: `bk_sid_csrf=${token}`, 'x-csrf-token': token, 'x-forwarded-for': nextIp() } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      r.on('error', reject); r.end(body);
+    });
+    await db.run("DELETE FROM hub_rate_limits WHERE bucket LIKE 'reset:%'");
+    for (const [host, want] of [['evil.example', 'https://bkesari.com/'], ['bkesari.com.evil.example', 'https://bkesari.com/'], ['test.bkesari.com', 'https://test.bkesari.com/']]) {
+      outbox.length = 0;
+      assert.equal(await http1(host), 200, host);
+      assert.ok(outbox[0].text.includes(`${want}auth/reset-password?token=`), `${host}: ${outbox[0].text}`);
+    }
+  });
+
+  test('HUB_OWNER_EMAILS: full access to every project, ATIP and the hub admin, once the address is confirmed and never before', async () => {
+    const { b, me, csrf } = await googleUser(ADMIN);
+    assert.ok(me.owner && me.projects.every((p) => ['approved', 'open'].includes(p.state)), JSON.stringify(me.projects));
+    seen.length = 0;
+    await b.fetch('GET', '/edu/', { headers: html });
+    await b.fetch('GET', '/ladwani/api/v1/auth/session');
+    assert.deepEqual(['edu', 'ladwani'].map((p, i) => verifyIdentityHeaders(PROXY_SECRET, seen[i].headers, p).role), ['admin', 'admin']);
+    assert.equal((await b.fetch('GET', '/tasklist/api/tasks')).status, 200);
+    assert.equal((await db.get('SELECT role FROM tl_users WHERE email = $1', [ADMIN])).role, 'owner');
+    assert.match((await b.fetch('GET', '/admin', { headers: html })).text, /data-admin-app/, 'no second sign-in at /admin');
+    assert.equal((await b.fetch('GET', '/admin/api/state')).status, 200);
+    assert.equal((await b.fetch('PUT', '/admin/api/announcement', { json: { message_en: '' } })).status, 403, 'with the CSRF check');
+    assert.equal((await b.fetch('PUT', '/admin/api/announcement', { json: { message_en: '' }, csrf })).status, 200);
+    assert.equal((await b.fetch('POST', '/admin/api/auth/account', { json: { newPassword: PW }, csrf })).status, 403, 'never written to another table\'s row');
+
+    const member = await googleUser('plain@example.com');
+    assert.match((await member.b.fetch('GET', '/admin', { headers: html })).text, /data-admin-signin/);
+    assert.equal((await member.b.fetch('GET', '/admin/api/state')).status, 401);
+
+    // The same address on an account that has not confirmed it opens nothing.
+    const row = await db.get('SELECT id FROM users WHERE email = $1', [ADMIN]);
+    await db.run('UPDATE users SET email_verified = FALSE WHERE id = $1', [row.id]);
+    try {
+      assert.equal((await b.fetch('GET', '/hub/api/me')).json.user.role, 'member');
+      assert.equal((await b.fetch('GET', '/admin/api/state')).status, 401);
+      assert.equal((await b.fetch('GET', '/admin/access', { headers: html })).status, 404);
+    } finally { await db.run('UPDATE users SET email_verified = TRUE WHERE id = $1', [row.id]); }
   });
 
   test('the mobile app: Google in the system browser, a two-minute code back to the app, its own session in the WebView', async () => {
@@ -506,14 +701,14 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
       const home = await get('/');
       if (kind === 'browser' || kind === 'app') {
         assert.match(signIn, /hub-google/, kind);
-        assert.match(signIn, /Sign in once, with Google or a code sent to your email\./, `${kind}: the aside names Google beside its button`);
-        assert.match(home, /Sign in once with Google or an email code,/, `${kind}: so does the home page`);
+        assert.match(signIn, /Sign in once, with Google, your password or a code sent to your email\./, `${kind}: the aside names Google beside its button`);
+        assert.match(home, /Sign in once with Google, your password or an email code,/, `${kind}: so does the home page`);
       } else {
         assert.doesNotMatch(signIn, /hub-google/, kind);
         assert.doesNotMatch(signIn, /Google/, `${kind}: no button, so no sentence offers Google`);
-        assert.match(signIn, /Sign in once, with a code sent to your email\./, kind);
+        assert.match(signIn, /Sign in once, with your password or a code sent to your email\./, kind);
         assert.doesNotMatch(home, /Google/, `${kind}: the home page promises only what its sign-in page offers`);
-        assert.match(home, /Sign in once with a code sent to your email,/, kind);
+        assert.match(home, /Sign in once with your password or a code sent to your email,/, kind);
       }
     }
   });

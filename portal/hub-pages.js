@@ -216,7 +216,7 @@ function home({ lang, tiles, announcement, states = [], user = null, google = fa
 function signIn({ lang, next = '/', google = null, error = null }) {
   const known = ['cancelled', 'state', 'failed', 'unverified', 'unconfirmed', 'conflict', 'builtin', 'status', 'rate_limited', 'retry'];
   const msg = error ? t(lang, `id.err.${known.includes(error) ? error : 'failed'}`) : '';
-  // One primary action: Google when it is on, else sending the code.
+  // One primary action: Google when it is on, else the password.
   const sendClass = google ? 'k-btn k-btn--secondary k-btn--block' : 'k-btn k-btn--brand k-btn--block';
   const projects = [['ladwani', 'LadWani', true], ['education', 'Education', true], ['tasklist', 'TaskList', true],
     ['driving', 'Driving Simulator', false], ['environment', t(lang, 'contact.topic.environment'), false]];
@@ -229,12 +229,14 @@ ${msg ? `<div class="k-banner k-banner--danger" role="alert"><p>${esc(msg)}</p><
 <div class="k-card hub-form hub-auth__card" data-signin data-next="${esc(next)}">
 ${google ? `<a class="k-btn k-btn--brand k-btn--block hub-google" href="${esc(google)}"><svg class="k-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#fff" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#fff" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z" opacity=".85"/><path fill="#fff" d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1A10 10 0 0 0 2 12c0 1.6.4 3.1 1.1 4.6z" opacity=".7"/><path fill="#fff" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.8 9.4 6 12 6z" opacity=".55"/></svg>${esc(t(lang, 'id.google'))}</a>
 <p class="hub-or k-muted"><span>${esc(t(lang, 'id.or'))}</span></p>` : ''}
-<form id="si-send" novalidate>
-<div class="k-field"><label class="k-label" for="si-email">${esc(t(lang, 'id.email'))}</label>
+<form id="si-send" novalidate data-need-password="${esc(t(lang, 'id.needPassword'))}" data-need-email="${esc(t(lang, 'id.needEmail'))}">
+<div class="k-field"><label class="k-label" for="si-email">${esc(t(lang, 'id.identifier'))}</label>
 <input class="k-input" id="si-email" type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required aria-describedby="si-err"></div>
-<div class="k-field" id="si-pass-field" hidden><label class="k-label" for="si-pass">${esc(t(lang, 'id.password'))}</label>
-<input class="k-input" id="si-pass" type="password" autocomplete="current-password" aria-describedby="si-err"></div>
-<button class="${sendClass}" type="submit" id="si-send-btn">${ico('mail')}${esc(t(lang, 'id.sendCode'))}</button></form>
+<div class="k-field" id="si-pass-field"><label class="k-label" for="si-pass">${esc(t(lang, 'id.password'))}</label>
+<input class="k-input" id="si-pass" type="password" autocomplete="current-password" maxlength="200" aria-describedby="si-err"></div>
+<button class="${sendClass}" type="submit" id="si-send-btn">${esc(t(lang, 'id.signInBtn'))}</button>
+<p class="hub-auth__links"><a href="/auth/forgot-password">${esc(t(lang, 'id.forgot'))}</a></p>
+<button class="k-btn k-btn--ghost k-btn--block" type="button" id="si-code-btn">${ico('mail')}${esc(t(lang, 'id.sendCode'))}</button></form>
 <form id="si-verify" novalidate hidden>
 <p id="si-sent" class="k-muted" role="status" data-template="${esc(t(lang, 'id.codeSent'))}"></p>
 <div class="k-field"><label class="k-label" for="si-code">${esc(t(lang, 'id.code'))}</label>
@@ -242,6 +244,7 @@ ${google ? `<a class="k-btn k-btn--brand k-btn--block hub-google" href="${esc(go
 <button class="k-btn k-btn--block k-btn--brand" type="submit">${esc(t(lang, 'id.verify'))}</button></form>
 <p class="k-error" id="si-err" role="alert"></p>
 <p class="k-banner k-banner--warning" id="si-dev" role="status" hidden></p>
+<p class="hub-auth__links">${esc(t(lang, 'id.new'))} <a href="/auth/register"><strong>${esc(t(lang, 'id.register'))}</strong></a></p>
 </div>
 <p class="k-small k-muted hub-auth__note">${ico('lock', 'k-icon k-icon--sm')}<span>${esc(accountsBody(lang, google))}</span></p>
 </section>
@@ -253,6 +256,91 @@ ${projects.map(([key, name, approval]) => `<li${projectAttr(key)}>${picon(key, '
 </ul>
 </aside>
 </div>`;
+}
+
+/** One labelled box of the register, confirm, forgot, reset and sign-in-details forms (public/shared/register.js). */
+function field(lang, { id, label, type = 'text', autocomplete, hint = '', value = '', required = true, max = 200, plain = false }) {
+  return `<div class="k-field"><label class="k-label" for="${id}">${esc(t(lang, label))}</label>
+<input class="k-input" id="${id}" type="${type}" autocomplete="${autocomplete}" maxlength="${max}"${value ? ` value="${esc(value)}"` : ''}${plain ? ' autocapitalize="none" spellcheck="false"' : ''}${required ? ' required' : ''} aria-describedby="${hint ? `${id}-hint ` : ''}rg-err">
+${hint ? `<p class="k-small k-muted" id="${id}-hint">${esc(t(lang, hint))}</p>` : ''}</div>`;
+}
+
+/** The frame those pages share. `kind` tells register.js what the form does. */
+function authForm({ lang, kind, title, lead, fields, button, token = '', foot = '', done = '' }) {
+  return `${crumbs(lang, t(lang, title))}
+<div class="hub-auth__main hub-auth--single">
+<h1>${esc(t(lang, title))}</h1>
+<div class="k-card hub-form hub-auth__card">
+<form data-register="${kind}"${token ? ` data-token="${esc(token)}"` : ''} data-mismatch="${esc(t(lang, 'reg.mismatch'))}" novalidate>
+<p class="k-muted">${lead}</p>
+${fields}
+<p class="k-error" id="rg-err" role="alert"></p>
+<button class="k-btn k-btn--brand k-btn--block" type="submit">${esc(t(lang, button))}</button></form>
+<div data-register-done tabindex="-1" hidden>${done}
+<p class="k-banner k-banner--warning" data-register-dev hidden></p></div>
+${foot}
+</div></div>`;
+}
+const signInLink = (lang, before = '') => `<p class="hub-auth__links">${before ? `${esc(t(lang, before))} ` : ''}<a href="/auth/sign-in">${esc(t(lang, 'id.signInBtn'))}</a></p>`;
+
+/** /auth/register: user ID, email and password; the account waits for the emailed link (D-052). */
+function register({ lang }) {
+  return authForm({
+    lang, kind: 'register', title: 'reg.title', lead: esc(t(lang, 'reg.lead')), button: 'reg.submit',
+    fields: field(lang, { id: 'rg-user', label: 'reg.username', autocomplete: 'username', hint: 'reg.usernameHint', max: 30, plain: true })
+      + field(lang, { id: 'rg-email', label: 'id.email', type: 'email', autocomplete: 'email', max: 254 })
+      + field(lang, { id: 'rg-name', label: 'reg.name', autocomplete: 'name', max: 120, required: false })
+      + field(lang, { id: 'rg-pass', label: 'reg.password', type: 'password', autocomplete: 'new-password', hint: 'reg.passwordHint' })
+      + field(lang, { id: 'rg-pass2', label: 'reg.password2', type: 'password', autocomplete: 'new-password' }),
+    done: `<h2>${esc(t(lang, 'reg.sentT'))}</h2><p data-template="${esc(t(lang, 'reg.sent'))}"></p>`,
+    foot: signInLink(lang, 'reg.have'),
+  });
+}
+
+/** /auth/confirm-email?token=: the emailed link. `pending`: { username, email }, or null for a link that no longer works. */
+function confirmEmail({ lang, pending, token }) {
+  if (!pending) {
+    return `${crumbs(lang, t(lang, 'reg.confirmTitle'))}<div class="hub-auth__main hub-auth--single"><h1>${esc(t(lang, 'reg.confirmTitle'))}</h1>
+<div class="k-banner k-banner--danger" role="alert"><p>${esc(t(lang, 'reg.badLink'))}</p></div>
+<p class="hub-auth__links"><a href="/auth/register">${esc(t(lang, 'reg.again'))}</a> · <a href="/auth/sign-in">${esc(t(lang, 'id.signInBtn'))}</a></p></div>`;
+  }
+  return authForm({
+    lang, kind: 'confirm', token, title: 'reg.confirmTitle', button: 'reg.confirmBtn',
+    lead: esc(t(lang, 'reg.confirmLead', { email: pending.email })),
+    fields: field(lang, { id: 'rg-user', label: 'reg.username', autocomplete: 'username', max: 30, value: pending.username, plain: true })
+      + field(lang, { id: 'rg-pass', label: 'reg.password', type: 'password', autocomplete: 'current-password' }),
+  });
+}
+
+function forgotPassword({ lang }) {
+  return authForm({
+    lang, kind: 'forgot', title: 'reg.forgotTitle', lead: esc(t(lang, 'reg.forgotLead')), button: 'reg.forgotBtn',
+    fields: field(lang, { id: 'rg-email', label: 'id.email', type: 'email', autocomplete: 'email', max: 254 }),
+    done: `<h2>${esc(t(lang, 'reg.sentT'))}</h2><p data-template="${esc(t(lang, 'reg.forgotSent'))}"></p>`,
+    foot: signInLink(lang),
+  });
+}
+
+function resetPassword({ lang, token }) {
+  return authForm({
+    lang, kind: 'reset', token, title: 'reg.resetTitle', lead: esc(t(lang, 'reg.resetLead')), button: 'reg.resetBtn',
+    fields: field(lang, { id: 'rg-pass', label: 'reg.newPassword', type: 'password', autocomplete: 'new-password', hint: 'reg.passwordHint' })
+      + field(lang, { id: 'rg-pass2', label: 'reg.password2', type: 'password', autocomplete: 'new-password' }),
+    done: `<p>${esc(t(lang, 'reg.resetDone'))}</p>`, foot: signInLink(lang),
+  });
+}
+
+/** On /account: the user ID and password, to choose or change. */
+function signInDetails({ lang, user }) {
+  return `<h2 class="hub-h2-sm">${esc(t(lang, 'account.signInDetails'))}</h2>
+<form class="k-card hub-form hub-auth__card" data-register="account" data-mismatch="${esc(t(lang, 'reg.mismatch'))}" novalidate>
+${user.username && user.password_hash ? '' : `<p class="k-muted">${esc(t(lang, 'account.noUsername'))}</p>`}
+${field(lang, { id: 'rg-user', label: 'reg.username', autocomplete: 'username', hint: 'reg.usernameHint', max: 30, value: user.username || '', plain: true })}
+${user.password_hash ? field(lang, { id: 'rg-current', label: 'reg.currentPassword', type: 'password', autocomplete: 'current-password', required: false }) : ''}
+${field(lang, { id: 'rg-pass', label: 'reg.newPassword', type: 'password', autocomplete: 'new-password', hint: user.password_hash ? 'account.newPasswordHint' : 'reg.passwordHint', required: false })}
+${field(lang, { id: 'rg-pass2', label: 'reg.password2', type: 'password', autocomplete: 'new-password', required: false })}
+<p class="k-error" id="rg-err" role="alert"></p><p role="status" data-saved="${esc(t(lang, 'account.saved'))}"></p>
+<button class="k-btn k-btn--secondary" type="submit">${esc(t(lang, 'account.save'))}</button></form>`;
 }
 
 function about({ lang, tiles }) {
@@ -363,5 +451,5 @@ function notOnTier({ lang, name, path }) {
 
 module.exports = {
   KESARI, LANGS, DISPLAY_FONT_PRELOAD, langOf, t, layout, strings,
-  home, about, contact, privacy, terms, signIn, notFound, serverError, notOnTier, tileHtml, TOPICS, ICON, ico, picon, crumbs, roleName, langLinks,
+  home, about, contact, privacy, terms, signIn, register, confirmEmail, forgotPassword, resetPassword, signInDetails, notFound, serverError, notOnTier, tileHtml, TOPICS, ICON, ico, picon, crumbs, roleName, langLinks,
 };
