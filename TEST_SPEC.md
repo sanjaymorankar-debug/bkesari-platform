@@ -117,7 +117,7 @@ them. LadWani's schema goes into its database once per run (2.5).
 
 | Variable | Read by | Safe local value |
 |---|---|---|
-| `TEST_DATABASE_URL` | `tests/db.pg.test.js`, `tests/hub.pg.test.js`, `tests/tasklist.pg.test.js`, `tests/migrate.pg.test.js`, `tests/builtin-admins.pg.test.js`, `tests/access.pg.test.js`, `tests/link-accounts.pg.test.js` | the suite database. Unset: their PostgreSQL suites skip, which is a failure at S3 |
+| `TEST_DATABASE_URL` | `tests/db.pg.test.js`, `tests/hub.pg.test.js`, `tests/tasklist.pg.test.js`, `tests/migrate.pg.test.js`, `tests/builtin-admins.pg.test.js`, `tests/access.pg.test.js`, `tests/link-accounts.pg.test.js`, `tests/school-accounts.pg.test.js` | the suite database. Unset: their PostgreSQL suites skip, which is a failure at S3 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (also `AUTH_GOOGLE_ID` / `_SECRET`) | the bkesari ID's Google sign-in (`portal/bkesari-id.js`) | **unset** in every shell that starts a hub or a test: `access.pg.test.js` sets test-only values and plays Google itself (a key pair it makes, a fake token endpoint). Never the real client's values, and nothing here ever calls Google |
 | `HUB_OWNER_EMAILS`, `HUB_ADMIN_NOTIFY_EMAILS`, `MOBILE_APP_SCHEMES` | who has full access once confirmed (D-052), who else hears of requests, extra app schemes (`portal/bkesari-id.js`, `portal/access.js`) | unset (the suites set their own) |
 | `SMOKE_DATABASE_URL` | this spec's S4/S5 commands | the smoke database |
@@ -132,6 +132,7 @@ them. LadWani's schema goes into its database once per run (2.5).
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, `MAIL_SCHEME`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` / `SMTP_USERNAME`, `SMTP_PASSWORD` / `SMTP_PASS`, `SMS_WEBHOOK_URL`, `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_WEBHOOK_URL` (each also with a `TASKLIST_`/`HUB_` prefix; LadWani's with `LADWANI_`) | where one-time codes and links go (`portal/notify.js`; LadWani's `apps/api/src/mail/mail-settings.ts`) | **unset, every one, in every shell that starts a hub or a test**: a mailbox alone (`MAIL_USERNAME` or `SMTP_USER`) means `smtp.hostinger.com:465`, the real mail server (D-034). Unset, only the dev tier shows a code or link on screen; test and production answer 503 "could not send" (D-029), which S5's tier step checks |
 | `ATIP_USER`, `ATIP_PASSWORD` | `/ATIP/` login (unset = 503: fails closed) | `smoke` / `smoke-local-only` |
 | `ATIP_PUBLISH_TOKEN` | snapshot upload | `smoke-local-token` |
+| `ATIP_HUB_SECRET` | `/hub/atip`, the ticket for the live ATIP (`portal/access.js`, D-054) | **unset**: `access.pg.test.js` sets a test-only value. Never a tier's value |
 | `BUILTIN_ADMIN_PASSWORD_HASH` | the built-in administrators' sign-in in the hub admin, TaskList and LadWani's API in the hub (`portal/builtin-admins.js`, D-036) | **unset** in every shell that starts a hub or a test: `builtin-admins.pg.test.js` and LadWani's specs set a test-only hash of their own (unset, the built-in sign-in is off). Never a real tier's value. To try it by hand, hash a throwaway password with `printf %s 'throwaway-pass-123' \| node scripts/hash-builtin-admin-password.js` |
 | `EDU_ORIGIN`, `LADWANI_ORIGIN` | the proxy | `EDU_ORIGIN=http://127.0.0.1:3111` for every hub S5 and S6 start (`start_hub` sets it; S5 puts `scripts/edu-standin.js`, then its echo upstream, on that port), as S7's script and CI's smoke step do (D-031); `LADWANI_ORIGIN` blank. Blank `EDU_ORIGIN` while `APP_ENV` names a tier means that tier's live Education site (`TIER_ORIGINS` in `portal/proxy.js`), so a hub that must stay local sets it to a local upstream or leaves `APP_ENV` blank (`server.test.js`, `ladwani.test.js` do). LadWani has no tier default, and `LADWANI_ORIGIN` is ignored while its export is built (server.js serves it itself) |
 | `HUB_PROXY_SECRET` | the proxy (`portal/proxy.js`, D-038): sent as `X-Bkesari-Proxy` with every forwarded request, so Education believes the hub's `X-Forwarded-For` | unset, except S5's proxy step, which sets the test-only `s5-local-only-proxy-secret` (its echo upstream shows it). Never a tier's value |
@@ -210,7 +211,7 @@ Record each command's exit code, counts and duration.
 | 3 | S1 static | `for f in scripts/*.sh .github/deploy/*.sh tools/*.sh; do bash -n "$f" \|\| echo "FAIL $f"; done` | prints nothing |
 | 4 | S1 static | `python3 -c "import sys,yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" .github/workflows/*.yml` | exit 0 |
 | 5 | S1 static | the no-inline-script check below | `inline scripts: 0`, exit 0 |
-| 6 | S2 unit | `set -o pipefail; env -u TEST_DATABASE_URL npm test 2>&1 \| tee /tmp/portal-s2.txt` | exit 0; exactly eight `# SKIP` lines, the eight PostgreSQL suites (node counts them under `# suites`, not `# skipped`); guard `32 passed, 0 failed` |
+| 6 | S2 unit | `set -o pipefail; env -u TEST_DATABASE_URL npm test 2>&1 \| tee /tmp/portal-s2.txt` | exit 0; exactly nine `# SKIP` lines, the nine PostgreSQL suites (node counts them under `# suites`, not `# skipped`); guard `32 passed, 0 failed` |
 | 6a | S2 LadWani unit | `npm --prefix ladwani test` (Jest, `ladwani/apps/api`; no database) | exit 0; `Tests:` 0 failed, 0 skipped, count at or above section 5 |
 | 6b | S2 LadWani types | `npm --prefix ladwani run typecheck` (api, then web) | exit 0 |
 | 6c | S2 LadWani lint | `npm --prefix ladwani run lint --workspace=apps/web` | exit 0, no `Error:` line; list the warnings in the report (section 5 has the expected ones) |
@@ -568,6 +569,7 @@ fails on a skip.
 | PORTAL-CR-28 | **Project access and the gate (D-039).** `/ladwani/`, `/edu/` and `/tasklist/` (any spelling) need a bkesari ID session (pages 302 to `/auth/sign-in?next=`, APIs 401) and an active grant read from the database on that request (pages 302 to `/access/request?project=`, APIs 403); only LadWani's `/_next/static/` is exempt; a client's `X-Bkesari-*` headers are removed and the gate's own are signed with `HUB_PROXY_SECRET`; only a **confirmed** email is anyone's identity (a person whose address was added without a code to it opens no project and cannot ask for one: 403 `unconfirmed`, pages to `/account`), as the projects join their own accounts by it; a HEAD is answered like the page (HMAC-SHA256 over `bkesari-id-v1`, project, user, email, role, base64url name, time; 60 s; one project); one pending request per project, a role from the project's list, the admins emailed; approve (with a role), decline (reason required), revoke, change role, direct grant, suspend (ends every session; not the owner, not oneself) each written to `audit_log`, emailed, and in force on the very next request; a declined person may ask again after 24 hours (the answer says when, in IST); only a confirmed `HUB_OWNER_EMAILS` address or a built-in administrator is admin, and every admin action carries the session's CSRF token; LadWani's grant is "awaiting LadWani verification" until LadWani answers `X-Bkesari-Project-State: verified` (only `verified`/`pending` believed; the header is removed from the request and the response); the built-in administrators are owners at the hub: every project with its top role (LadWani and Education `admin`, TaskList `owner`), ATIP, `/admin/access` | `access.pg.test.js` (all 9, among them: an address nobody confirmed is no one's identity in a project…); `bkesari-id.test.js` :: the identity headers…; S5 (the member's request, approval and grants; the signed identity Education gets, forged headers sent; LadWani's second step with its real API) and S6 (the path loop with a forged `bk_sid`); `tasklist.pg.test.js` and `builtin-admins.pg.test.js` drive TaskList on its own (`enforceAccess: false`); smoke-dev.sh *Access control* and `/edu/ is behind the bkesari ID`; #6a `hub-identity.spec.ts`, `hub-identity.http.spec.ts` (LadWani's side); the edu-tester's `HubIdentitySignInTest` (Education's side) |
 | PORTAL-CR-29 | **The bkesari app's hand-off.** `/mobile-auth/start` only for an allowed scheme (`in.bkesari.app`, `MOBILE_APP_SCHEMES`) and a 43-character S256 challenge; `/mobile-auth/complete` hands the app a two-minute code bound to that challenge (a failed Google sign-in hands it `?error=` instead); `/mobile-auth/finish` opens a session only with the matching verifier; inside the app the sign-in page's Google button opens the app's own start screen, and other WebViews get none | `bkesari-id.test.js` :: the mobile hand-off code…; `access.pg.test.js` :: the mobile app…; `mobile/` `npm test` |
 | PORTAL-CR-30 | **Day one** (`tools/link_accounts_to_hub.mjs`): a dry run changes nothing; `--apply` gives a bkesari ID and the matching grant only to accounts with a confirmed email that are active and hold a role with a hub equivalent; built-in addresses are left alone; an existing grant, revoked included, is never touched; each grant is in `audit_log`; safe to re-run | `link-accounts.pg.test.js` (both) |
+| PORTAL-CR-31 | **The ticket for the live ATIP (D-054).** `/hub/atip` gives a ticket only to a signed-in person with full access and a confirmed address (else 404, or the sign-in page), only when `ATIP_HUB_SECRET` has 32+ characters (else `/ATIP/`); the ticket is HMAC-SHA256 over `atip-hub-v1` and the payload, two minutes, a `jti` of its own, no role in it, never cached; `next` stays under `/atip/`, and a link on another site does not choose it | `access.pg.test.js` :: ATIP: a full-access administrator is sent to it…; the receiving side is ATIP-DEV's `tests/test_hub_login.py` (the same signed example in both) |
 
 ### R3 — change-area map
 
@@ -580,7 +582,7 @@ fails on a skip.
 | `portal/hub.js`, `portal/hub-pages.js`, `portal/i18n/**` | `hub.pg.test.js`, `hub.test.js`; S5; CR-02, CR-12, CR-15, CR-24 |
 | `packages/kesari-ui/**`, `portal/public/kesari-ui/**` | `kesari-ui.test.js` (run `npm run build:kesari` first); S1 #5; CR-25 |
 | `tools/migrate_shared_id.mjs` | `migrate.pg.test.js`; CR-26 |
-| `portal/bkesari-id.js`, `portal/access.js`, `portal/public/shared/signin.js`, `register.js`, `access.js`, `access-admin.js` | `bkesari-id.test.js`, `access.pg.test.js`, `hub.pg.test.js`, `tasklist.pg.test.js`, `builtin-admins.pg.test.js`, `proxy.test.js`; S5 (smoke-dev.sh *Access control*); CR-22 to CR-24, CR-27 to CR-29. A change to the identity headers also: LadWani's `hub-identity.ts` (#6a) and Education's `HubIdentity.php` (the edu-tester), and `docs/design/bkesari-id.md` §3 read against it |
+| `portal/bkesari-id.js`, `portal/access.js`, `portal/public/shared/signin.js`, `register.js`, `access.js`, `access-admin.js` | `bkesari-id.test.js`, `access.pg.test.js`, `hub.pg.test.js`, `tasklist.pg.test.js`, `builtin-admins.pg.test.js`, `proxy.test.js`; S5 (smoke-dev.sh *Access control*); CR-22 to CR-24, CR-27 to CR-29, CR-31. A change to the ATIP ticket also: ATIP-DEV's `enterprise/hub_login.py` read against it. A change to the identity headers also: LadWani's `hub-identity.ts` (#6a) and Education's `HubIdentity.php` (the edu-tester), and `docs/design/bkesari-id.md` §3 read against it |
 | `tools/link_accounts_to_hub.mjs` | `link-accounts.pg.test.js`; CR-30 |
 | `mobile/**` | `mobile.test.js`; `cd mobile && npm ci && npm test`; CR-29 |
 | `portal/db.js`, `portal/sql/**`, `database/portal/**`, `package.json`, `package-lock.json` | R1; S3 #8; S4; **S7**; CR-07 to CR-10, CR-20 |
@@ -592,6 +594,7 @@ fails on a skip.
 | `scripts/neon-parity.sh` | S7 |
 | `.github/workflows/**`, `.github/deploy/**` | S1 #4; `guard.test.sh`; CR-18; read the diff against DEPLOY.md Part 6 |
 | `tools/neon_provision.mjs` | `neon-provision.test.js`; S1 #2; CR-19 |
+| `scripts/vps/**` | `bash -n`; a rehearsal in a throwaway directory (`BK_BASE`, `BK_SYSTEMCTL`), never the server |
 | `tools/*.sh` | S1 #3 (they are not run: see Known gaps) |
 | `database/ladwani/**`, `database/local/**` | S3 #8 |
 | `tests/**` | R1, and R4: a count that went down needs a reason |
@@ -698,7 +701,7 @@ PostgreSQL suites. #6a LadWani Jest **252** in **31** suites (its own auth: +27)
 rewritten for the new routes; their probe counts are the new baseline once first run (R4 compares
 from then).
 
-Expected, and only these: in S2 the eight PostgreSQL suites skip, because S2 runs without
+Expected, and only these: in S2 the nine PostgreSQL suites skip, because S2 runs without
 `TEST_DATABASE_URL` on purpose (node lists them as `# SKIP` lines under `# suites`, not
 `# skipped`); #6c (and #9a's build) print LadWani's two lint warnings named
 above. Anything else skipping or warning is a regression (R4). (`smoke-dev.sh`'s old warning,
@@ -796,6 +799,12 @@ probes ok, smoke-dev.sh 32 / 0 / 0; S6 **32** ok; S7 **18** passed; `mobile/` `n
 Education together: a student from the slip to the exam page, an invited parent, and a student making the account their own.
 portal-tester and edu-tester were **not** run on it.
 
+**The ticket for the live ATIP (D-054)** (branch `claude/dazzling-bohr-rrc3qx`, portal-tester, 28 Dec 2026, on `8ef9381`
+plus the working tree; the container and beds of the D-052 run): R1 **239** (`access.pg` +1), plus **32** guard cases; S2
+**165**, **nine** suites skipped (`school-accounts.pg` joined with D-053). #6a **441** in **37**; #6b clean; #6c the two
+warnings; #9a the ten `[param]` pages; S5 **81** probes ok, smoke-dev.sh 32 / 0 / 0; S6 **32** ok; S7 **18** passed;
+`mobile/` `npm test` **29**.
+
 For reference, the suite as merged (before this spec, the same commit, clean tree): 80 tests,
 63 pass, 9 fail, 8 skip, all from the MySQL/SQLite `tests/db-dialects.test.js` that the move to
 PostgreSQL left behind; its assertions now live in `tracker.pg.test.js`.
@@ -857,7 +866,7 @@ Written to `.claude/test-runs/<UTC yyyymmdd-hhmmss>-portal-tester.md` and copied
 | ID | Result | Evidence |
 |---|---|---|
 | PORTAL-CR-01 | PASS | <test name or probe line> |
-| ... all 26 ... |
+| ... all 31 ... |
 
 ## Defects
 
