@@ -42,6 +42,8 @@ trait BuildsExamPapers
     {
         $exam = CompetitiveExam::create([
             'school_id' => $school?->id, 'title' => 'Test paper', 'standard' => $standard, 'duration_minutes' => 60, 'status' => $status,
+            // The same questions in one order; QuestionBankTest covers the papers that adjust.
+            'question_order' => 'fixed',
         ]);
 
         app(ExamPaperService::class)->insertQuestions($exam, $questions ?? [

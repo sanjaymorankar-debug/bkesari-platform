@@ -146,6 +146,10 @@ class ExamPaperService
         DB::transaction(function () use ($exam): void {
             $locked = CompetitiveExam::whereKey($exam->id)->lockForUpdate()->firstOrFail();
 
+            if ($locked->isFromBank()) {
+                throw ValidationException::withMessages(['publish' => 'This paper has no questions of its own. Change its questions in the question bank.']);
+            }
+
             if ($locked->isShort() && $locked->classSettings()->exists()) {
                 throw ValidationException::withMessages(['publish' => 'A class has already been given this paper, so it can no longer be changed. Write another one on the topic.']);
             }
@@ -190,6 +194,7 @@ class ExamPaperService
                     'answer_type' => $q->answer_type,
                     'question_text' => $q->question_text,
                     'explanation' => $q->explanation,
+                    'difficulty' => $q->difficulty,
                     'options' => $q->options->map(fn (ExamQuestionOption $o): array => [
                         'text' => $o->option_text,
                         'is_correct' => $o->is_correct,
@@ -221,6 +226,7 @@ class ExamPaperService
                 'answer_type' => $q['answer_type'],
                 'question_text' => $q['question_text'],
                 'explanation' => $q['explanation'] ?? null,
+                'difficulty' => $q['difficulty'] ?? DifficultyEngine::START,
                 'created_at' => $now,
                 'updated_at' => $now,
             ], $chunk, array_keys($chunk)));

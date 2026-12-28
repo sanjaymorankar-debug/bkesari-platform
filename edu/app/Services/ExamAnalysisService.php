@@ -5,8 +5,8 @@ namespace App\Services;
 use App\Models\CompetitiveExam;
 use App\Models\ExamAnswer;
 use App\Models\ExamAttempt;
+use App\Models\ExamAttemptQuestion;
 use App\Models\ExamQuestion;
-use App\Models\ExamQuestionOption;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -26,16 +26,17 @@ class ExamAnalysisService
     /**
      * One marked paper, question by question and topic by topic.
      *
-     * @return array{rows: Collection, subjects: Collection}
+     * @return array{rows: Collection, subjects: Collection, levels: Collection}
      */
     public function paper(ExamAttempt $attempt): array
     {
         $answers = $attempt->answers()->get()->keyBy('exam_question_id');
 
-        $rows = $attempt->exam->questions()->with('options')->get()->values()->map(function (ExamQuestion $question, int $i) use ($answers): array {
+        $rows = $attempt->given()->with('question.options')->get()->values()->map(function (ExamAttemptQuestion $given, int $i) use ($answers): array {
+            $question = $given->asSeen();
             $selected = $answers->get($question->id)->selected_option_ids ?? [];
 
-            return ['number' => $i + 1, 'question' => $question, 'selected' => $selected, ...$this->marking->mark($question, $selected)];
+            return ['number' => $i + 1, 'question' => $question, 'reason' => $given->reason, 'selected' => $selected, ...$this->marking->mark($question, $selected)];
         });
 
         $score = fn (Collection $group): array => [
@@ -51,19 +52,25 @@ class ExamAnalysisService
                 ...$score($group),
                 'topics' => $group->groupBy(fn (array $r): string => $r['question']->topicName())->map($score),
             ]),
+            // How the marks went at each level of difficulty.
+            'levels' => collect(ExamQuestion::LEVELS)->map(fn (string $name, int $level): array => [
+                'name' => $name, ...$score($rows->filter(fn (array $r): bool => $r['question']->difficulty === $level)),
+            ])->filter(fn (array $l): bool => $l['questions'] > 0),
         ];
     }
 
     /**
-     * How a paper's questions were answered, keyed by question id.
+     * How a paper's questions were answered, keyed by question id. Students of
+     * an adaptive paper get different questions, so each has its own count.
      *
      * @param  Builder<ExamAttempt>  $attempts  marked attempts at this paper
-     * @return Collection<int, array{correct: int, partly_correct: int, incorrect: int, unanswered: int, percent: int}>
+     * @return Collection<int, array{given: int, correct: int, partly_correct: int, incorrect: int, unanswered: int, percent: int}>
      */
     public function questions(CompetitiveExam $exam, Builder $attempts): Collection
     {
-        $sat = (clone $attempts)->count();
-        $full = $this->fullMarks([$exam->id], 'exam_questions.id')->pluck('full', 'id');
+        $offered = $this->offered($attempts)->groupBy('exam_questions.id')
+            ->orderByRaw('min(case when exam_questions.competitive_exam_id is null then 1 else 0 end), min(exam_questions.position), exam_questions.id')
+            ->selectRaw('exam_questions.id as id, count(*) as given, sum('.self::FULL.') as "full"')->get()->keyBy('id');
 
         $given = ExamAnswer::query()
             ->whereIn('exam_attempt_id', (clone $attempts)->select('exam_attempts.id'))
@@ -72,18 +79,19 @@ class ExamAnalysisService
             ->selectRaw('exam_question_id, result, count(*) as answers, sum(marks_awarded) as marks')
             ->toBase()->get()->groupBy('exam_question_id');
 
-        return $full->map(function ($fullMarks, $id) use ($given, $sat): array {
+        return $offered->map(function ($offer, $id) use ($given): array {
             $rows = $given->get($id, collect());
             $count = fn (string $result): int => (int) $rows->where('result', $result)->sum('answers');
             $answered = $count('correct') + $count('partly_correct') + $count('incorrect');
 
             return [
+                'given' => (int) $offer->given,
                 'correct' => $count('correct'),
                 'partly_correct' => $count('partly_correct'),
                 'incorrect' => $count('incorrect'),
                 // A question never opened has no answer row at all.
-                'unanswered' => $sat - $answered,
-                'percent' => self::percent((float) $rows->sum('marks'), (float) $fullMarks * $sat),
+                'unanswered' => (int) $offer->given - $answered,
+                'percent' => self::percent((float) $rows->sum('marks'), (float) $offer->full),
             ];
         });
     }
@@ -92,7 +100,7 @@ class ExamAnalysisService
      * How many students ticked each option, for the questions on screen.
      *
      * @param  list<int>  $questionIds
-     * @return array<int, int> option id => students
+     * @return array<int|string, int> option id => students, and "none-{question id}" for "None of these"
      */
     public function ticks(array $questionIds, Builder $attempts): array
     {
@@ -100,11 +108,12 @@ class ExamAnalysisService
 
         $answers = ExamAnswer::query()->whereIn('exam_question_id', $questionIds)
             ->whereIn('exam_attempt_id', (clone $attempts)->select('exam_attempts.id'))
-            ->toBase()->select('selected_option_ids')->cursor();
+            ->toBase()->select('exam_question_id', 'selected_option_ids')->cursor();
 
         foreach ($answers as $answer) {
             foreach (json_decode($answer->selected_option_ids, true) ?? [] as $id) {
-                $ticks[$id] = ($ticks[$id] ?? 0) + 1;
+                $key = $id === ExamQuestion::NONE ? 'none-'.$answer->exam_question_id : $id;
+                $ticks[$key] = ($ticks[$key] ?? 0) + 1;
             }
         }
 
@@ -114,26 +123,28 @@ class ExamAnalysisService
     /**
      * Marks by topic for each attempt.
      *
-     * @return array{topics: Collection, marks: array<int, array<string, float>>}
-     *                                                                            topics: key => [subject, topic, questions, full] in paper order;
-     *                                                                            marks: attempt id => topic key => marks
+     * @return array{topics: Collection, marks: array<int, array<string, float>>, offered: array<int, array<string, float>>}
+     *                                                                                                                       topics: key => [subject, topic, questions] in paper order;
+     *                                                                                                                       marks and offered: attempt id => topic key => marks earned, marks on offer
      */
     public function topics(CompetitiveExam $exam, Builder $attempts): array
     {
-        $topics = $this->fullMarks([$exam->id], self::TOPIC)->mapWithKeys(fn ($row): array => [
-            self::key($row->subject, $row->topic) => [
-                'subject' => $row->subject, 'topic' => $row->topic,
-                'questions' => (int) $row->questions, 'full' => (float) $row->full,
-            ],
-        ]);
+        $topics = $this->offered($attempts)->groupByRaw(self::TOPIC)->orderByRaw('min(exam_attempt_questions.position)')
+            ->selectRaw(self::NAMED.', count(distinct exam_questions.id) as questions')->get()
+            ->mapWithKeys(fn ($row): array => [self::key($row->subject, $row->topic) => ['subject' => $row->subject, 'topic' => $row->topic, 'questions' => (int) $row->questions]]);
 
-        $marks = [];
+        $marks = $offered = [];
 
         foreach ($this->topicMarks($attempts, ['exam_attempt_id'])->cursor() as $row) {
             $marks[$row->exam_attempt_id][self::key($row->subject, $row->topic)] = (float) $row->marks;
         }
 
-        return ['topics' => $topics, 'marks' => $marks];
+        foreach ($this->offered($attempts)->groupByRaw('exam_attempt_questions.exam_attempt_id, '.self::TOPIC)
+            ->selectRaw('exam_attempt_questions.exam_attempt_id, '.self::NAMED.', sum('.self::FULL.') as "full"')->cursor() as $row) {
+            $offered[$row->exam_attempt_id][self::key($row->subject, $row->topic)] = (float) $row->full;
+        }
+
+        return ['topics' => $topics, 'marks' => $marks, 'offered' => $offered];
     }
 
     /**
@@ -143,20 +154,13 @@ class ExamAnalysisService
      */
     public function topicsAcross(Builder $attempts): Collection
     {
-        $sat = (clone $attempts)->reorder()->toBase()->groupBy('exam_attempts.competitive_exam_id')
-            ->selectRaw('exam_attempts.competitive_exam_id as exam, count(*) as sat')->pluck('sat', 'exam');
-
-        $offered = [];
-
-        foreach ($this->fullMarks($sat->keys()->all(), self::TOPIC) as $row) {
-            $key = self::key($row->subject, $row->topic);
-            $offered[$key] = ($offered[$key] ?? 0) + (float) $row->full * $sat[$row->competitive_exam_id];
-        }
+        $offered = $this->offered($attempts)->groupByRaw(self::TOPIC)->selectRaw(self::NAMED.', sum('.self::FULL.') as "full"')->get()
+            ->mapWithKeys(fn ($row): array => [self::key($row->subject, $row->topic) => (float) $row->full]);
 
         $earned = $this->topicMarks($attempts)->get()
             ->mapWithKeys(fn ($row): array => [self::key($row->subject, $row->topic) => (float) $row->marks]);
 
-        return collect($offered)->map(function (float $full, string $key) use ($earned): array {
+        return $offered->map(function (float $full, string $key) use ($earned): array {
             [$subject, $topic] = explode("\t", $key);
 
             return ['subject' => $subject, 'topic' => $topic, 'percent' => self::percent($earned[$key] ?? 0, $full)];
@@ -174,6 +178,12 @@ class ExamAnalysisService
         return self::percent((float) $attempts->sum('marks_awarded'), (float) $attempts->sum('marks_available'));
     }
 
+    private const NAMED = 'exam_questions.subject as subject, coalesce(exam_questions.topic, exam_questions.subject) as topic';
+
+    /** A question's full marks: its own where no option is right, else its right options'. */
+    private const FULL = 'case when exam_questions.none_correct then coalesce(exam_questions.marks, 0) else '
+        .'(select coalesce(sum(o.marks), 0) from exam_question_options o where o.exam_question_id = exam_questions.id and o.is_correct) end';
+
     private const TOPIC = 'exam_questions.subject, coalesce(exam_questions.topic, exam_questions.subject)';
 
     private static function key(string $subject, string $topic): string
@@ -181,21 +191,12 @@ class ExamAnalysisService
         return $subject."\t".$topic;
     }
 
-    /** Marks on offer, for each group of questions, in paper order. */
-    private function fullMarks(array $examIds, string $groupBy): Collection
+    /** The questions given in these attempts, each with the marks it offered. */
+    private function offered(Builder $attempts): \Illuminate\Database\Query\Builder
     {
-        $select = $groupBy === self::TOPIC
-            ? 'exam_questions.subject as subject, coalesce(exam_questions.topic, exam_questions.subject) as topic'
-            : 'exam_questions.id as id';
-
-        return ExamQuestionOption::query()->toBase()
-            ->join('exam_questions', 'exam_questions.id', '=', 'exam_question_options.exam_question_id')
-            ->whereIn('exam_questions.competitive_exam_id', $examIds)
-            ->groupByRaw('exam_questions.competitive_exam_id, '.$groupBy)
-            ->orderByRaw('min(exam_questions.position)')
-            ->selectRaw("exam_questions.competitive_exam_id, {$select}, count(distinct exam_questions.id) as questions, "
-                .'sum(case when exam_question_options.is_correct then exam_question_options.marks else 0 end) as "full"')
-            ->get();
+        return ExamAttemptQuestion::query()->toBase()
+            ->join('exam_questions', 'exam_questions.id', '=', 'exam_attempt_questions.exam_question_id')
+            ->whereIn('exam_attempt_questions.exam_attempt_id', (clone $attempts)->reorder()->select('exam_attempts.id'));
     }
 
     /** @param list<string> $alsoBy */

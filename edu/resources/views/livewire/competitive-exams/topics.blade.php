@@ -183,11 +183,12 @@ new #[Layout('layouts.app')] class extends Component
                             @unless ($loop->first) <button type="button" wire:click="move({{ $t->id }}, -1)" aria-label="Move {{ $t->name }} up" class="text-indigo-600 hover:underline">Up</button> @endunless
                             @unless ($loop->last) <button type="button" wire:click="move({{ $t->id }}, 1)" aria-label="Move {{ $t->name }} down" class="text-indigo-600 hover:underline">Down</button> @endunless
                             <button type="button" wire:click="write({{ $t->id }})" aria-label="Write a short paper on {{ $t->name }}" class="text-indigo-600 hover:underline">Write a short paper</button>
+                            <a href="{{ route('competitive-exams.bank', ['standard' => $t->standard, 'subject' => $t->subject, 'chapter' => $t->id]) }}" wire:navigate aria-label="Question bank of {{ $t->name }}" class="text-indigo-600 hover:underline">Question bank</a>
                             @if ($t->papers->isEmpty()) <button type="button" wire:click="remove({{ $t->id }})" wire:confirm="Remove {{ $t->name }} from the list?" aria-label="Remove {{ $t->name }}" class="text-red-600 hover:underline">Remove</button> @endif
                         </span>
                     </div>
                     @foreach ($t->papers as $p)
-                        <p class="mt-1"><a href="{{ route('competitive-exams.edit', $p) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $p->title }}</a> <span class="text-gray-600">{{ $p->questions_count }} questions, {{ $p->isPublished() ? 'published' : 'draft' }}</span></p>
+                        <p class="mt-1"><a href="{{ route('competitive-exams.edit', $p) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $p->title }}</a> <span class="text-gray-600">{{ $p->length() }} questions{{ $p->isFromBank() ? ' from the bank' : '' }}, {{ $p->isPublished() ? 'published' : 'draft' }}</span></p>
                     @endforeach
                 </div>
             @empty

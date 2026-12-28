@@ -48,6 +48,7 @@ class ExamsInTheErpTest extends TestCase
     private function shortPaper(?ExamTopic $topic = null, int $questions = 5): CompetitiveExam
     {
         $paper = app(ExamPaperService::class)->startShort($topic ?? $this->topic, $this->paperSetter());
+        $paper->update(['question_order' => 'fixed']);
         app(ExamPaperService::class)->insertQuestions($paper, array_fill(0, $questions, $this->question('one_correct', [[true, 1], [false, 0], [false, 0], [false, 0]], 'About fractions')));
 
         return $paper;
@@ -427,6 +428,7 @@ class ExamsInTheErpTest extends TestCase
     {
         $this->paper(questions: array_map(fn (int $n): array => $this->question('one_correct', [[true, 1], [false, 0], [false, 0], [false, 0]], "Number {$n}", ['subject' => 'mathematics', 'topic' => 'Fractions']), range(1, 30)));
         $paper = app(ExamPaperService::class)->startShort($this->topic, $this->paperSetter());
+        $paper->update(['question_order' => 'fixed']);
         $this->assertSame(10, app(ExamPaperService::class)->fillFromPapers($paper, 10));
         $this->assertSame(10, app(ExamPaperService::class)->fillFromPapers($paper, 50), 'never more than 20');
         $this->assertSame(range(1, 20), $paper->questions()->pluck('position')->all());

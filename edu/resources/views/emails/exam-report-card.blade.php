@@ -5,6 +5,7 @@
     <p style="margin-top: 0;">{{ $attempt->exam->title }}, Std {{ $attempt->exam->standard }}. Submitted {{ $attempt->submitted_at->timezone('Asia/Kolkata')->format('j M Y') }}.</p>
     <p style="font-size: 24px; margin-bottom: 4px;"><strong>{{ (float) $attempt->marks_awarded }} of {{ (float) $attempt->marks_available }} marks</strong> ({{ $attempt->percentage() }}%)</p>
     <p style="margin-top: 0;">{{ $attempt->correct_count }} correct, {{ $attempt->partly_correct_count }} partly correct, {{ $attempt->incorrect_count }} incorrect, {{ $attempt->unanswered_count }} not answered.</p>
+    @if ($attempt->level_reached) <p style="margin-top: 0;">Level reached: <strong>{{ App\Models\ExamQuestion::LEVELS[$attempt->level_reached] }}</strong>. The questions got harder or easier with the answers.</p> @endif
     <table style="width: 100%; border-collapse: collapse;" cellpadding="8">
         <tr style="text-align: left; border-bottom: 1px solid #9ca3af;"><th scope="col">Subject and topic</th><th scope="col" style="text-align: right;">Marks</th><th scope="col" style="text-align: right;">%</th></tr>
         @foreach ($subjects as $subject => $score)

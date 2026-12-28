@@ -16,6 +16,9 @@ use App\Models\ExamQuestionOption;
  * A wrong option adds whatever the setter gave it: nothing by default, or a
  * negative number to discourage ticking everything. A question never pays less
  * than zero, so a bad answer cannot eat into another question's marks.
+ *
+ * Where the setter says no option is right, ticking "None of these is correct"
+ * earns the question's marks and any other tick earns nothing.
  */
 class ExamMarkingService
 {
@@ -26,6 +29,13 @@ class ExamMarkingService
     public function mark(ExamQuestion $question, array $selectedOptionIds): array
     {
         $fullMarks = $question->fullMarks();
+
+        if (in_array(ExamQuestion::NONE, $selectedOptionIds, true)) {
+            $right = $question->none_correct;
+
+            return ['result' => $right ? 'correct' : 'incorrect', 'marks' => $right ? $fullMarks : 0.0, 'full_marks' => $fullMarks, 'percent' => $right ? 100 : 0];
+        }
+
         $ticked = $question->options->whereIn('id', $selectedOptionIds);
 
         if ($ticked->isEmpty()) {

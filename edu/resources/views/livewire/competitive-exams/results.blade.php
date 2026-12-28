@@ -2,6 +2,7 @@
 
 use App\Models\CompetitiveExam;
 use App\Models\ExamAnswer;
+use App\Models\ExamQuestion;
 use App\Services\ExamAccessService;
 use App\Services\ExamAnalysisService;
 use App\Services\ExamAttemptService;
@@ -85,8 +86,7 @@ new #[Layout('layouts.app')] class extends Component
         }
 
         $stats = $analysis->questions($this->exam, $marked);
-        $questions = $this->exam->questions()->get(['id', 'position'])->values()
-            ->map(fn ($q, int $i): array => ['id' => $q->id, 'number' => $i + 1]);
+        $questions = $stats->keys()->map(fn (int $id, int $i): array => ['id' => $id, 'number' => $i + 1]);
 
         if ($this->order === 'hardest') {
             $questions = $questions->sortBy(fn (array $q): array => [$stats[$q['id']]['percent'] ?? 0, $q['number']])->values();
@@ -94,7 +94,7 @@ new #[Layout('layouts.app')] class extends Component
 
         $shown = $questions->forPage($this->getPage(), 20)->values();
         $ids = $shown->pluck('id')->all();
-        $models = $this->exam->questions()->with('options')->whereKey($ids)->get()->keyBy('id');
+        $models = ExamQuestion::with('options')->whereKey($ids)->get()->keyBy('id');
 
         return $data + [
             'ticks' => $analysis->ticks($ids, $marked),
@@ -157,9 +157,12 @@ new #[Layout('layouts.app')] class extends Component
                                 @foreach ($row['question']->options as $option)
                                     <li class="flex justify-between gap-4 {{ $option->is_correct ? 'text-green-800 font-medium' : 'text-gray-600' }}">
                                         <span>{{ $option->letter() }}. {{ $option->option_text }}{{ $option->is_correct ? ' (correct)' : '' }}</span>
-                                        <span class="tabular-nums whitespace-nowrap">{{ $ticks[$option->id] ?? 0 }} of {{ $submitted }} ticked</span>
+                                        <span class="tabular-nums whitespace-nowrap">{{ $ticks[$option->id] ?? 0 }} of {{ $row['stats']['given'] }} ticked</span>
                                     </li>
                                 @endforeach
+                                @if ($row['question']->none_correct || isset($ticks['none-'.$row['id']]))
+                                    <li class="flex justify-between gap-4 {{ $row['question']->none_correct ? 'text-green-800 font-medium' : 'text-gray-600' }}"><span>None of these is correct{{ $row['question']->none_correct ? ' (correct)' : '' }}</span><span class="tabular-nums whitespace-nowrap">{{ $ticks['none-'.$row['id']] ?? 0 }} of {{ $row['stats']['given'] }} ticked</span></li>
+                                @endif
                             </ul>
                         </div>
                     @endforeach
@@ -169,7 +172,7 @@ new #[Layout('layouts.app')] class extends Component
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm text-left">
                         <thead class="text-gray-600 border-b">
-                            <tr>@foreach (['Student', 'Class', 'Marks', '%', 'Correct', 'Partly correct', 'Incorrect', 'Not answered'] as $heading) <th scope="col" class="py-2 pr-4">{{ $heading }}</th> @endforeach</tr>
+                            <tr>@foreach (['Student', 'Class', 'Marks', '%', 'Level', 'Correct', 'Partly correct', 'Incorrect', 'Not answered'] as $heading) <th scope="col" class="py-2 pr-4">{{ $heading }}</th> @endforeach</tr>
                         </thead>
                         <tbody>
                             @forelse ($attempts as $attempt)
@@ -178,13 +181,14 @@ new #[Layout('layouts.app')] class extends Component
                                     <td class="py-2 pr-4">{{ $attempt->class_grade ?? '—' }}</td>
                                     <td class="py-2 pr-4">{{ (float) $attempt->marks_awarded }} of {{ (float) $attempt->marks_available }}</td>
                                     <td class="py-2 pr-4">{{ $attempt->percentage() }}</td>
+                                    <td class="py-2 pr-4">{{ ExamQuestion::LEVELS[$attempt->level_reached] ?? '—' }}</td>
                                     <td class="py-2 pr-4">{{ $attempt->correct_count }}</td>
                                     <td class="py-2 pr-4">{{ $attempt->partly_correct_count }}</td>
                                     <td class="py-2 pr-4">{{ $attempt->incorrect_count }}</td>
                                     <td class="py-2 pr-4">{{ $attempt->unanswered_count }}</td>
                                 </tr>
                             @empty
-                                <tr><td colspan="8" class="py-4 text-gray-500">Nobody has submitted this paper yet.</td></tr>
+                                <tr><td colspan="9" class="py-4 text-gray-500">Nobody has submitted this paper yet.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

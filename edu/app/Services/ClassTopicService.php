@@ -227,6 +227,11 @@ class ClassTopicService
                 ->where('exam_topic_id', $done->exam_topic_id)->whereNull('school_id')
                 ->whereDoesntHave('classSettings', fn ($q) => $q->where('school_class_id', $done->school_class_id))->orderBy('id')->lockForUpdate()->first();
 
+            // None written for it: the chapter's approved questions make one.
+            if ($paper === null && ($done->exam_class_setting_id === null || $again)) {
+                $paper = app(QuestionBankService::class)->paperFor($done->topic);
+            }
+
             if ($paper === null) {
                 return null;
             }

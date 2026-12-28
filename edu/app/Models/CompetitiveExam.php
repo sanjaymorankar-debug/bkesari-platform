@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'kind', 'exam_topic_id', 'school_id', 'title', 'standard', 'duration_minutes', 'instructions',
-    'status', 'published_at', 'created_by_user_id',
+    'status', 'published_at', 'created_by_user_id', 'question_order', 'bank_questions',
 ])]
 class CompetitiveExam extends Model
 {
@@ -23,13 +23,21 @@ class CompetitiveExam extends Model
 
     public const LAST_STANDARD = 12;
 
-    protected $attributes = ['status' => 'draft', 'duration_minutes' => 180, 'kind' => 'full'];
+    protected $attributes = ['status' => 'draft', 'duration_minutes' => 180, 'kind' => 'full', 'question_order' => 'adaptive'];
+
+    /** How the questions reach the students. */
+    public const ORDERS = [
+        'adaptive' => 'Adjusts to each student: harder after right answers, easier after wrong ones',
+        'shuffled' => 'The same questions for everyone, in a different order',
+        'fixed' => 'The same questions for everyone, in the same order',
+    ];
 
     protected function casts(): array
     {
         return [
             'standard' => 'integer',
             'duration_minutes' => 'integer',
+            'bank_questions' => 'integer',
             'published_at' => 'datetime',
         ];
     }
@@ -66,8 +74,24 @@ class CompetitiveExam extends Model
         return $this->isShort() ? self::TOPIC_QUESTIONS[1] : self::QUESTIONS_PER_EXAM;
     }
 
+    /** A short paper with no questions of its own: every question comes from the bank. */
+    public function isFromBank(): bool
+    {
+        return $this->bank_questions !== null;
+    }
+
+    /** How many questions a student answers. */
+    public function length(): int
+    {
+        return $this->bank_questions ?? (int) ($this->questions_count ?? $this->questions()->count());
+    }
+
     public function hasEnoughQuestions(int $count): bool
     {
+        if ($this->isFromBank()) {
+            return true;
+        }
+
         return $this->isShort() ? $count >= self::TOPIC_QUESTIONS[0] && $count <= self::TOPIC_QUESTIONS[1] : $count === self::QUESTIONS_PER_EXAM;
     }
 
