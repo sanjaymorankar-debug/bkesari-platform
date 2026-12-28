@@ -37,7 +37,7 @@ class ProgressReportService
 
         return $class->teachings()->with(['subject', 'teacher:id,name'])->get()->sortBy('subject.name')->values()->map(function (ClassTeaching $t) use ($class, $done, $attempts): array {
             $topics = $done->get($t->school_subject_id, collect())->toBase()->map(function (ClassTopic $d) use ($attempts): array {
-                $sat = $d->setting === null ? collect() : $attempts->get($d->setting->competitive_exam_id, collect());
+                $sat = $attempts->get($d->exam_topic_id, collect());
 
                 return ['done' => $d, 'attempts' => $sat, 'average' => $sat->isEmpty() ? null : ExamAnalysisService::average($sat)];
             });
@@ -76,11 +76,17 @@ class ProgressReportService
             });
     }
 
-    /** Marked short papers of the class, by paper. @return Collection<int, Collection<int, ExamAttempt>> */
+    /**
+     * Marked short papers of the class, by topic. A topic taught again has several:
+     * each student's last answered one counts, so nobody's result goes missing meanwhile.
+     *
+     * @return Collection<int, Collection<int, ExamAttempt>>
+     */
     private function attempts(SchoolClass $class): Collection
     {
         return ExamAttempt::where('school_class_id', $class->id)->whereNotNull('submitted_at')->whereHas('exam', fn ($q) => $q->where('kind', 'topic'))
-            ->get()->toBase()->groupBy('competitive_exam_id');
+            ->with('exam:id,exam_topic_id')->orderByDesc('submitted_at')->orderByDesc('id')->get()->toBase()->groupBy('exam.exam_topic_id')
+            ->map(fn (Collection $topic): Collection => $topic->unique('student_user_id')->values());
     }
 
     /** Saturday's summary: each class with short papers this week, to its teachers and the school's management. */

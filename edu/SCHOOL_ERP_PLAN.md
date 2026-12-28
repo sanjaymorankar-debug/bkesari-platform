@@ -45,7 +45,7 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
   dates. The first chapters came from the starter papers alphabetically, so the team must arrange and confirm each subject. The planned dates come from the timetable, working days and holidays, from the day the
   teacher got the subject, and the page says how many chapters the class is behind.
 - **Teach again:** a completed chapter can go on the teacher's list, with a note (`class_topics.revisit`). "Taught again" gives the
-  class another short paper it has not had; the last paper counts in the reports.
+  class another short paper it has not had; each student's last answered paper counts in the reports.
 - **Full papers:** school management sets one for a class between two times. Until then the standard can practise with it.
 - **Reports go out by themselves** (`exams:finish`, every five minutes) once nobody in the class can still be writing: short papers to
   the class's teachers, full papers also to management, students and guardians. Guardians get each report card by email.
