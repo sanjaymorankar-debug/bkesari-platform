@@ -35,7 +35,7 @@ new #[Layout('layouts.app')] class extends Component
         $this->authorizeTeacher();
         $saved = $paper->marks()->get()->keyBy('student_user_id');
 
-        foreach (app(SchoolExamService::class)->students($paper->exam->schoolClass) as $e) {
+        foreach (app(SchoolExamService::class)->roster($paper->exam) as $e) {
             foreach ($paper->rule['parts'] as $part) {
                 $this->scores[$e->student_user_id][$part['key']] = $saved->get($e->student_user_id)->scores[$part['key']] ?? '';
             }
@@ -88,7 +88,7 @@ new #[Layout('layouts.app')] class extends Component
         return [
             'exam' => $this->paper->exam,
             'parts' => $this->paper->rule['parts'],
-            'students' => $exams->students($this->paper->exam->schoolClass),
+            'students' => $exams->roster($this->paper->exam),
             // Kept from the marks, so a correction can still be asked for after the class has moved on.
             'marked' => $this->paper->marks()->with('student:id,name')->get()->sortBy('student.name'),
             'open' => $this->paper->status === 'draft' && ! $this->paper->exam->isPublished(),

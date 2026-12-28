@@ -189,6 +189,7 @@ new #[Layout('layouts.app')] class extends Component
                                 @foreach ($child['school_records'] as $schoolId)
                                     <a href="{{ route('school-erp.student', [$schoolId, $child['id']]) }}" wire:navigate class="look-soft" aria-label="{{ __('School record of :name', ['name' => $child['name']]) }}">{{ __('School record') }}</a>
                                 @endforeach
+                                <a href="{{ route('school-erp.history', $child['id']) }}" wire:navigate class="look-soft" aria-label="{{ __('History of :name', ['name' => $child['name']]) }}">{{ __('History') }}</a>
                                 @if ($child['growth_consent'])
                                     <a href="{{ route('growth.show', $child['id']) }}" wire:navigate class="look-soft" aria-label="{{ __('View growth record of :name', ['name' => $child['name']]) }}">{{ __('View growth') }}</a>
                                 @endif

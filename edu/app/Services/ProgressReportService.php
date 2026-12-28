@@ -55,22 +55,30 @@ class ProgressReportService
 
     /**
      * Every student of the class, with their share of the marks in each subject.
+     * A class of an earlier year has everyone who was in it.
      *
      * @param  Collection  $subjects  from subjects()
-     * @return Collection<int, array{roll: int, student: User, subjects: array<int, ?int>, average: ?int, sat: int, given: int}>
+     * @return Collection<int, array{roll: int, student: User, until: ?string, subjects: array<int, ?int>, average: ?int, sat: int, given: int}>
      */
     public function students(SchoolClass $class, Collection $subjects): Collection
     {
         $given = $subjects->flatMap(fn (array $s): Collection => $s['done'])->filter(fn (array $r): bool => (bool) $r['done']->setting?->isClosed())->count();
 
-        return ClassEnrolment::where('school_class_id', $class->id)->whereNull('ended_on')->with('student:id,name')->orderBy('roll_no')->get()->toBase()
-            ->map(function (ClassEnrolment $e) use ($subjects, $given): array {
+        $enrolments = ClassEnrolment::where('school_class_id', $class->id)->when($class->year->is_current, fn ($q) => $q->whereNull('ended_on'))
+            ->with('student:id,name')->orderByDesc('id')->get()->toBase()->unique('student_user_id')->sortBy('roll_no')->values();
+        $end = $enrolments->max(fn (ClassEnrolment $e): ?string => $e->ended_on?->toDateString());
+
+        return $enrolments
+            ->map(function (ClassEnrolment $e) use ($subjects, $given, $end): array {
                 $mine = fn (array $s): Collection => $s['done']->flatMap(fn (array $r): Collection => $r['attempts']->where('student_user_id', $e->student_user_id));
                 $share = fn (Collection $a): ?int => $a->isEmpty() ? null : ExamAnalysisService::average($a);
                 $all = $subjects->flatMap($mine);
 
                 return [
-                    'roll' => $e->roll_no, 'student' => $e->student, 'average' => $share($all), 'sat' => $all->count(), 'given' => max($given, $all->count()),
+                    'roll' => $e->roll_no, 'student' => $e->student,
+                    // Left before the class ended.
+                    'until' => $e->ended_on !== null && $e->ended_on->toDateString() < $end ? $e->ended_on->format('j M Y') : null,
+                    'average' => $share($all), 'sat' => $all->count(), 'given' => max($given, $all->count()),
                     'subjects' => $subjects->mapWithKeys(fn (array $s): array => [$s['teaching']->id => $share($mine($s))])->all(),
                 ];
             });

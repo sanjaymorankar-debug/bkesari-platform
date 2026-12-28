@@ -127,22 +127,23 @@ class AttendanceService
      *
      * @return array{attended: int, total: int, percent: int|null}
      */
-    public function summary(int $studentUserId, int $schoolId): array
+    public function summary(int $studentUserId, int $schoolId, ?int $yearId = null): array
     {
-        $marks = $this->marksOf($studentUserId, $schoolId)->pluck('attendance_marks.mark');
+        $marks = $this->marksOf($studentUserId, $schoolId, $yearId)->pluck('attendance_marks.mark');
         $attended = $marks->filter(fn (string $m): bool => in_array($m, ['present', 'late'], true))->count();
 
         return ['attended' => $attended, 'total' => $marks->count(), 'percent' => $marks->isEmpty() ? null : (int) round($attended * 100 / $marks->count())];
     }
 
-    /** A student's marks in the school's current year, newest first. */
-    public function marksOf(int $studentUserId, int $schoolId)
+    /** A student's marks in the school's current year, or another one, newest first. */
+    public function marksOf(int $studentUserId, int $schoolId, ?int $yearId = null)
     {
         return AttendanceMark::query()->where('attendance_marks.student_user_id', $studentUserId)
             ->join('attendance_sheets', 'attendance_sheets.id', '=', 'attendance_marks.attendance_sheet_id')
             ->join('school_classes', 'school_classes.id', '=', 'attendance_sheets.school_class_id')
             ->join('school_years', 'school_years.id', '=', 'school_classes.school_year_id')
-            ->where('school_classes.school_id', $schoolId)->where('school_years.is_current', true)
+            ->where('school_classes.school_id', $schoolId)
+            ->when($yearId === null, fn ($q) => $q->where('school_years.is_current', true), fn ($q) => $q->where('school_years.id', $yearId))
             ->orderByDesc('attendance_sheets.day')->select('attendance_marks.*', 'attendance_sheets.day as day');
     }
 }

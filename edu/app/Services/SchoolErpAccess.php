@@ -6,9 +6,11 @@ use App\Models\ClassEnrolment;
 use App\Models\ParentSchoolRelationship;
 use App\Models\SchoolClass;
 use App\Models\SchoolStaff;
+use App\Models\SchoolYear;
 use App\Models\TeacherSchoolRelationship;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /**
  * Who may see and do what in the school ERP.
@@ -56,10 +58,11 @@ class SchoolErpAccess
             && $class->teachings()->where('teacher_user_id', $user->id)->where('school_subject_id', $subjectId)->exists();
     }
 
-    /** This year's classes: all of them for a manager, their own for a teacher. */
-    public function classesFor(User $user, int $schoolId): Builder
+    /** This year's classes, or another year's: all of them for a manager, their own for a teacher. */
+    public function classesFor(User $user, int $schoolId, ?int $yearId = null): Builder
     {
-        $query = SchoolClass::where('school_id', $schoolId)->whereHas('year', fn (Builder $q) => $q->where('is_current', true));
+        $query = SchoolClass::where('school_id', $schoolId)
+            ->whereHas('year', fn (Builder $q) => $yearId === null ? $q->where('is_current', true) : $q->whereKey($yearId));
 
         if ($this->manages($user, $schoolId)) {
             return $query;
@@ -71,6 +74,35 @@ class SchoolErpAccess
 
         return $query->where(fn (Builder $q) => $q->where('class_teacher_user_id', $user->id)
             ->orWhereHas('teachings', fn (Builder $t) => $t->where('teacher_user_id', $user->id)));
+    }
+
+    /**
+     * The years this person can look back on, newest first: this year, and each
+     * earlier one with a class of theirs. A planned year is not among them.
+     *
+     * @return Collection<int, SchoolYear>
+     */
+    public function yearsFor(User $user, int $schoolId): Collection
+    {
+        $current = SchoolYear::where('school_id', $schoolId)->where('is_current', true)->first();
+
+        return $current === null ? collect() : SchoolYear::where('school_id', $schoolId)->whereDate('starts_on', '<=', $current->starts_on)
+            ->orderByDesc('starts_on')->get()->toBase()
+            ->filter(fn (SchoolYear $y): bool => $y->is_current || $this->classesFor($user, $schoolId, $y->id)->exists())->values();
+    }
+
+    /**
+     * Students of a class whose own pages this member of staff can open. A
+     * teacher keeps last year's class report, not the pages of children who
+     * have moved on to other teachers.
+     *
+     * @return list<int>
+     */
+    public function studentsOpenTo(User $user, SchoolClass $class): array
+    {
+        return ($this->manages($user, $class->school_id) ? ClassEnrolment::where('school_class_id', $class->id)
+            : ClassEnrolment::whereNull('ended_on')->whereIn('school_class_id', $this->classesFor($user, $class->school_id)->select('id')))
+            ->pluck('student_user_id')->unique()->values()->all();
     }
 
     public function currentClass(int $studentUserId, int $schoolId): ?SchoolClass
