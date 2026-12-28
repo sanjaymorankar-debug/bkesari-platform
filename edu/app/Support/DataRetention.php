@@ -74,6 +74,26 @@ class DataRetention
             'erasable' => true,
             'basis' => 'Kept so a family can look back over recent papers; of little use after that.',
         ],
+        'student_leave' => [
+            'label' => 'Leave requests and their reasons',
+            'retention_years' => 1,
+            'erasable' => true,
+            'basis' => 'Only needed for the school year; a reason can touch on a child\'s health.',
+        ],
+        'attendance' => [
+            'label' => 'Attendance register',
+            'retention_years' => 7,
+            'erasable' => false,
+            'basis' => 'Part of the school\'s own register, which it has to be able to show. A wrong mark '
+                .'is corrected by the school, with the reason kept.',
+        ],
+        'school_exams' => [
+            'label' => 'School exam marks and report cards',
+            'retention_years' => 7,
+            'erasable' => false,
+            'basis' => 'Part of the school\'s academic record, which the child may need for a transfer or '
+                .'admission later. A wrong mark is corrected through a correction request.',
+        ],
         'feedback' => [
             'label' => 'Ratings and feedback you submitted',
             'retention_years' => null,

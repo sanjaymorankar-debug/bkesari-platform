@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\AnonymousIdentity;
+use App\Models\ClassEnrolment;
 use App\Models\GrowthGoal;
 use App\Models\GrowthPlan;
 use App\Models\HealthFollowup;
@@ -56,6 +57,10 @@ new #[Layout('layouts.app')] class extends Component
                         ])->all()
                     : [],
                 'health_consent' => $consent->hasConsent($child->id, 'physical_health'),
+                // Schools where this parent is the child's guardian and the child is, or was, in a class.
+                'school_records' => ClassEnrolment::where('student_user_id', $child->id)
+                    ->whereIn('school_id', $mySchools->where('status', 'verified')->where('student_user_id', $child->id)->pluck('school_id'))
+                    ->distinct()->pluck('school_id')->all(),
                 // Open follow-ups are surfaced on the dashboard rather than
                 // only inside the record: a screening finding nobody acted on
                 // is exactly what a parent needs pushed at them.
@@ -153,6 +158,9 @@ new #[Layout('layouts.app')] class extends Component
                                 @endunless
                             </div>
                             <div class="k-statusrow__action edu-actions">
+                                @foreach ($child['school_records'] as $schoolId)
+                                    <a href="{{ route('school-erp.student', [$schoolId, $child['id']]) }}" wire:navigate class="k-btn k-btn--soft" aria-label="{{ __('School record of :name', ['name' => $child['name']]) }}">{{ __('School record') }}</a>
+                                @endforeach
                                 @if ($child['growth_consent'])
                                     <a href="{{ route('growth.show', $child['id']) }}" wire:navigate class="k-btn k-btn--soft" aria-label="{{ __('View growth record of :name', ['name' => $child['name']]) }}">{{ __('View growth') }}</a>
                                 @else

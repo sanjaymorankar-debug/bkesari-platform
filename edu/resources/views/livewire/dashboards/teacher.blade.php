@@ -96,6 +96,17 @@ new #[Layout('layouts.app')] class extends Component
             @endif
         </section>
 
+        @foreach ($mySchools->where('status', 'verified') as $rel)
+            <section class="k-card edu-panel" aria-labelledby="work-title-{{ $rel->school_id }}" wire:key="work-{{ $rel->school_id }}">
+                <h2 id="work-title-{{ $rel->school_id }}" class="edu-panel__title">{{ __('My classes at :school', ['school' => $rel->school->name]) }}</h2>
+                <div class="edu-actions">
+                    <a href="{{ route('school-erp.attendance', $rel->school_id) }}" wire:navigate class="k-btn k-btn--soft">{{ __('Attendance') }}</a>
+                    <a href="{{ route('school-erp.exams', $rel->school_id) }}" wire:navigate class="k-btn k-btn--secondary">{{ __('School exams') }}</a>
+                    <a href="{{ route('school-erp.leave', $rel->school_id) }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Student leave') }}</a>
+                </div>
+            </section>
+        @endforeach
+
         <section class="k-card edu-panel" aria-labelledby="exams-title">
             <span class="k-picon k-picon--sm"><x-k-icon name="check" /></span>
             <h2 id="exams-title" class="edu-panel__title mt-3">{{ __('Competitive exams') }}</h2>

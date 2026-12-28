@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\AnonymousIdentity;
+use App\Models\ClassEnrolment;
 use App\Models\StudentSchoolRelationship;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -42,6 +43,7 @@ new #[Layout('layouts.app')] class extends Component
         };
 
         return [
+            'schoolRecords' => ClassEnrolment::where('student_user_id', $user->id)->distinct()->pluck('school_id')->all(),
             'myComplaints' => $myComplaints,
             'mySchools' => $mySchools,
             'steps' => $steps,
@@ -126,6 +128,18 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
             </section>
         </div>
+
+        @if ($schoolRecords !== [])
+            <section class="k-card edu-panel" aria-labelledby="record-title">
+                <h2 id="record-title" class="edu-panel__title">{{ __('School record') }}</h2>
+                <p>{{ __('Your attendance, leave and report cards.') }}</p>
+                <div class="edu-actions">
+                    @foreach ($schoolRecords as $schoolId)
+                        <a href="{{ route('school-erp.student', [$schoolId, Auth::id()]) }}" wire:navigate class="k-btn k-btn--soft">{{ __('School record') }}</a>
+                    @endforeach
+                </div>
+            </section>
+        @endif
 
         <section class="k-card edu-panel" aria-labelledby="exams-title">
             <span class="k-picon k-picon--sm"><x-k-icon name="check" /></span>

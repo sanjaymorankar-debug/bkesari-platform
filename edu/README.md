@@ -44,6 +44,7 @@ This is a large spec built incrementally — see [`ROADMAP.md`](ROADMAP.md) for 
   Submitter actions are logged too, but deliberately with **no actor and no IP** (see
   [`SECURITY_PRIVACY.md`](SECURITY_PRIVACY.md)) — a trail that named who filed which complaint would undo the
   anonymization everything else here is built around
+- **School ERP, release 1** — school years, classes and their teachers, daily attendance, student leave, and the school's own exams with report cards, on the same accounts and links as everything else. What comes next, and where each part comes from, is in [`SCHOOL_ERP_PLAN.md`](SCHOOL_ERP_PLAN.md)
 
 ## Quick start (local dev)
 

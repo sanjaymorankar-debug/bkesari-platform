@@ -26,7 +26,7 @@ edu-tester agent".
 | Education's own sign-in, the hub's signed identity, the shell's endpoints, languages | `edu/config/session.php`, `edu/routes/auth.php`, `edu/app/Livewire/Forms/LoginForm.php`, `edu/app/Services/{EmailSignIn,MobileSignIn}.php`, `edu/app/Support/{SignInCodes,BuiltinAdmins,HubIdentity}.php`, `edu/app/Rules/NotReservedEmail.php`, `edu/app/Mail/SignInCodeMail.php`, `edu/config/mail.php`, `edu/app/Http/Controllers/{ShellController,Auth/SignOutController}.php`, `edu/app/Http/Middleware/{SetLocale,HubIdentitySignIn}.php`, `edu/lang/*.json` | Laravel |
 | Serving under `/edu/`, and whose forwarded address counts | `edu/app/Providers/AppServiceProvider.php`, `edu/app/Routing/BasePathRedirector.php`, `edu/bootstrap/app.php`, `edu/app/Http/Middleware/TrustHubProxy.php`, `edu/config/services.php` (`hub`) | Laravel |
 | Database settings for Neon | `edu/config/database.php`, `edu/app/Database/PostgresConnector.php`, `edu/app/Providers/DatabaseServiceProvider.php` | Laravel, pdo_pgsql |
-| Schema and demo data | `edu/database/migrations/` (73), `edu/database/seeders/` | Laravel migrations, PostgreSQL 16 |
+| Schema and demo data | `edu/database/migrations/` (75), `edu/database/seeders/` | Laravel migrations, PostgreSQL 16 |
 | Hand-run SQL | `database/edu/01`–`04_*.sql`, `edu/database/sql/*.sql` | PostgreSQL |
 | PHPUnit suite | `edu/tests/Unit`, `edu/tests/Feature` (`edu/phpunit.xml`) | PHPUnit 12 |
 | Smoke and check scripts | `edu/tests/smoke/` | bash, Python 3, Node + Playwright |
@@ -177,7 +177,7 @@ Run in order, from `edu/`. Each row's command is literal; the "passes when" colu
 | 6 | S2 | `php artisan test --testsuite=Unit` | all pass |
 | 7 | S3a | `php artisan test` (SQLite, in memory) | all pass; exactly the 5 skips section 5 names (`vendor/bin/phpunit --display-skipped` lists them) |
 | 8 | S3a | `DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=bk_edu_test DB_USERNAME=bk_edu DB_PASSWORD=$BK_EDU_PASS php artisan test` | all pass, **0 skipped** |
-| 9 | S3b | `DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_test" php artisan migrate:fresh --seed --force`, then `psql "$PG:5432/bk_edu_test" -Atc "select (select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'), (select count(*) from migrations), (select count(*) from users), (select count(*) from schools), (select count(*) from complaints), (select extname from pg_extension where extname='citext')"` | exit 0; `80\|73\|289\|20\|100\|citext` |
+| 9 | S3b | `DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_test" php artisan migrate:fresh --seed --force`, then `psql "$PG:5432/bk_edu_test" -Atc "select (select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'), (select count(*) from migrations), (select count(*) from users), (select count(*) from schools), (select count(*) from complaints), (select extname from pg_extension where extname='citext')"` | exit 0; `95\|75\|289\|20\|100\|citext` |
 | 10 | S3c | the SQL load, below | every file exit 0; `compare_schema.py` prints `schemas match` (it refuses a dump with no `CREATE TABLE`, so a failed `pg_dump` cannot pass); re-running 02 and 03 exits 0; `migrate --pretend` says `Nothing to migrate` |
 | 11 | S3d | the incremental scripts, below | every file exit 0; `compare_schema.py` prints `schemas match` |
 | 12 | S4 | `npm ci && rm -rf /tmp/edu-build && npx vite build --outDir /tmp/edu-build --emptyOutDir && diff -r /tmp/edu-build public/build` | `diff` prints nothing: the committed build is exactly what the sources produce |
@@ -216,7 +216,7 @@ that stopped at migration 40):
 ```bash
 psql -d postgres -c 'DROP DATABASE IF EXISTS bk_edu_sql' -c 'CREATE DATABASE bk_edu_sql OWNER bk_edu'   # as a superuser
 export DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_sql"
-php artisan migrate --force && php artisan migrate:rollback --step=33 --force   # 40 migrations left (73 - 33)
+php artisan migrate --force && php artisan migrate:rollback --step=35 --force   # 40 migrations left (75 - 35)
 # --step is (total migrations - 40): bump it with every migration added, or the first script
 # below hits a table the extra migration already created.
 for f in 2026_09_02_student_growth_career_modules 2026_09_03_school_core_udise_fees_facilities \
@@ -225,9 +225,9 @@ for f in 2026_09_02_student_growth_career_modules 2026_09_03_school_core_udise_f
          2026_12_27_competitive_exams 2026_12_28_exam_topics_and_report_emails; do
   psql "$PG:5432/bk_edu_sql?sslmode=require" -q -v ON_ERROR_STOP=1 -1 -f database/sql/$f.sql > /dev/null || echo "FAIL $f"
 done
-php artisan migrate --force                     # runs only the migrations after the scripts (6: citext,
+php artisan migrate --force                     # runs only the migrations after the scripts (8: citext,
                                                 # hub_user_id, mobile, decision attribution,
-                                                # status-history clear, hub_role)
+                                                # status-history clear, hub_role, school ERP, school exams)
 unset DB_CONNECTION DB_URL
 pg_dump --schema-only --no-owner --no-privileges "$PG:5432/bk_edu_sql" > /tmp/edu-incremental.sql
 python3 tests/smoke/compare_schema.py /tmp/edu-migrated.sql /tmp/edu-incremental.sql
@@ -353,6 +353,7 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-23 | Competitive exams: marks add up option by option and never go below 0 for a question; the exam page never shows which options are correct; one sitting on the server's clock; a child's marks reach only the child, their guardian and their school's setters; topic and class figures cover only the viewer's own school; a report card is emailed once, only to a verified guardian's confirmed address | `CompetitiveExamTest`, `ExamScreensTest`, `StarterExamPaperTest` |
 | EDU-CR-24 | A browser cannot call the methods a page is rendered with (`with`, `rendering`, `rendered`), so it is only ever sent what the page shows | `BrowserCallsTest`, `ExamScreensTest` |
 | EDU-CR-25 | Every official decision is logged against the person who took it, and cannot be forged by mass assignment; no audit row ever names a *submitter* (or their IP) alongside their complaint or feedback — staff and officers acting officially are named | `ExamVerifiedStandingTest` (the same standing guards exam marks); `AuditLoggingTest` (14 tests, mutation-tested — including a dual-role actor, the case the blanket invariant test was blind to); `NotificationsTest::test_rejecting_a_relationship_notifies_nobody` |
+| EDU-CR-26 | School ERP: only the school's own management sets up classes; a child's attendance, leave and report cards open only to the child, a guardian verified at that school, the management and the teachers of that class, never an officer or a system admin; a teacher marks today only, and a change to an earlier day keeps its reason; nobody decides their own child's leave; whoever entered marks cannot publish them, and a published mark changes only through a second person, with the old report card kept | `SchoolErpTest`, `SchoolExamTest` |
 
 ### R3 — change-area map
 
@@ -624,6 +625,11 @@ block on browser calls to render methods 5 more, so the floors are now 678 tests
 73 migrations. Run on the same macOS setup as the merge above: S3a SQLite 716 passed, 6 skipped; S3a PostgreSQL
 720 passed, 1 skipped, 1 failed, the failure and the extra skips being that PHP build's `pdo_pgsql` check again.
 S3c's schema comparison and S3d match (6,055 lines, 73 CHECKs). S3b's demo seed, S4, S5, S6 and S7 were **not** run.
+
+**School ERP release 1, 2026-12-28**: 744 tests (`SchoolErpTest` 15, `SchoolExamTest` 7), 95 tables, 75 migrations,
+9 more routes. Same macOS setup: S3a SQLite 738 passed, 6 skipped; S3a PostgreSQL 742 passed, 1 skipped, 1 failed (the
+same `pdo_pgsql` check). S3b `95|75|289|20|100`; S3c's schema comparison matches (7,269 lines, 78 CHECKs). S3d, S4,
+S5, S6 and S7 were **not** run on it.
 
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,

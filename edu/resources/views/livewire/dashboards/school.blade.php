@@ -307,6 +307,10 @@ new #[Layout('layouts.app')] class extends Component
                 <h2 id="manage-title" class="edu-section-title">{{ __('Manage this school') }}</h2>
                 <ul class="edu-tiles" role="list">
                     @foreach ([
+                        ['school-erp.classes', 'Classes', 'The year’s classes, their students and teachers, and holidays.', 'users'],
+                        ['school-erp.attendance', 'Attendance', 'Mark a class, or correct an earlier day.', 'check'],
+                        ['school-erp.leave', 'Student leave', 'Leave families asked for, waiting for a decision.', 'pending'],
+                        ['school-erp.exams', 'School exams', 'Teachers enter marks, you publish the report cards.', 'book'],
                         ['fees.manage', 'Fees & charges', 'Publish this year’s fees, and give a reason for any change.', 'calendar'],
                         ['facilities.manage', 'Facilities', 'What the school offers, next to what families report.', 'school'],
                         ['courses.manage', 'Courses', 'The courses families can rate this year.', 'book'],

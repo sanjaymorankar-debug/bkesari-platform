@@ -10,6 +10,7 @@ use App\Models\DataSubjectRequest;
 use App\Models\ExamAttempt;
 use App\Models\LifeSkillRecord;
 use App\Models\PhysicalHealthRecord;
+use App\Models\StudentLeaveRequest;
 use App\Models\User;
 use App\Models\WellbeingConcern;
 use App\Support\DataRetention;
@@ -197,6 +198,7 @@ class DataSubjectRequestService
             'mental_wellbeing' => CounsellingSession::where('student_user_id', $subjectUserId)->delete()
                 + WellbeingConcern::where('student_user_id', $subjectUserId)->delete(),
             'competitive_exams' => ExamAttempt::where('student_user_id', $subjectUserId)->delete(),
+            'student_leave' => StudentLeaveRequest::where('student_user_id', $subjectUserId)->delete(),
             default => 0,
         };
     }

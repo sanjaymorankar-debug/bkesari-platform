@@ -64,6 +64,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('schools/{school}/facilities/rate', 'facilities.rate')->name('facilities.rate')->middleware('role:parent|student');
     Volt::route('schools/{school}/courses/rate', 'courses.rate')->name('courses.rate')->middleware('role:parent|student');
 
+    // School ERP (SCHOOL_ERP_PLAN.md). No role middleware: SchoolErpAccess
+    // decides per school, class and child inside each component.
+    Volt::route('schools/{school}/classes', 'school-erp.classes')->name('school-erp.classes');
+    Volt::route('school-classes/{class}', 'school-erp.class')->name('school-erp.class');
+    Volt::route('schools/{school}/attendance', 'school-erp.attendance')->name('school-erp.attendance');
+    Volt::route('schools/{school}/leave', 'school-erp.leave')->name('school-erp.leave');
+    Volt::route('schools/{school}/students/{student}', 'school-erp.student')->name('school-erp.student');
+    Volt::route('schools/{school}/school-exams', 'school-erp.exams')->name('school-erp.exams');
+    Volt::route('school-exams/{exam}', 'school-erp.exam')->name('school-erp.exam');
+    Volt::route('school-exam-papers/{paper}', 'school-erp.paper')->name('school-erp.paper');
+    Volt::route('report-cards/{card}', 'school-erp.report-card')->name('school-erp.report-card');
+
     // Competitive exams (Std 4 to 12). No role middleware: who may set, sit or
     // see a paper depends on the school and the child, and ExamAccessService
     // decides that inside each component.

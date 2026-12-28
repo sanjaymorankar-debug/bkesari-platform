@@ -20,6 +20,7 @@ class School extends Model
         return [
             'udise_verified_at' => 'datetime',
             'recognition_verified_at' => 'datetime',
+            'min_attendance' => 'integer',
         ];
     }
 
@@ -87,6 +88,32 @@ class School extends Model
     public function district(): BelongsTo
     {
         return $this->belongsTo(District::class);
+    }
+
+    /** @return list<int> ISO weekdays the school opens, 1 Monday to 7 Sunday. */
+    public function workingDays(): array
+    {
+        return array_map('intval', explode(',', $this->working_days ?? '1,2,3,4,5,6'));
+    }
+
+    public function years(): HasMany
+    {
+        return $this->hasMany(SchoolYear::class);
+    }
+
+    public function classes(): HasMany
+    {
+        return $this->hasMany(SchoolClass::class);
+    }
+
+    public function subjects(): HasMany
+    {
+        return $this->hasMany(SchoolSubject::class);
+    }
+
+    public function holidays(): HasMany
+    {
+        return $this->hasMany(SchoolHoliday::class);
     }
 
     public function profile(): HasOne
