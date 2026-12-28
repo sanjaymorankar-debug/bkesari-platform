@@ -114,6 +114,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('exam/analysis', 'competitive-exams.analysis')->name('competitive-exams.analysis');
     Volt::route('exam/school', 'competitive-exams.school')->name('competitive-exams.school');
     Volt::route('exam/topics', 'competitive-exams.topics')->name('competitive-exams.topics');
+    Volt::route('exam/bank', 'competitive-exams.bank')->name('competitive-exams.bank');
     Volt::route('exam/{exam}/schedule', 'competitive-exams.schedule')->name('competitive-exams.schedule');
     Volt::route('exam/{exam}/edit', 'competitive-exams.edit')->name('competitive-exams.edit');
     Volt::route('exam/{exam}/take', 'competitive-exams.take')->name('competitive-exams.take');

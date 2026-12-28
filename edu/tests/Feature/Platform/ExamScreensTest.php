@@ -91,9 +91,9 @@ class ExamScreensTest extends TestCase
         $ids = $exam->questions()->pluck('id')->all();
         $figures = $analysis->questions($exam, $attempts);
 
-        $this->assertSame(['correct' => 1, 'partly_correct' => 0, 'incorrect' => 1, 'unanswered' => 0, 'percent' => 50], $figures[$ids[0]]);
-        $this->assertSame(['correct' => 0, 'partly_correct' => 1, 'incorrect' => 0, 'unanswered' => 1, 'percent' => 25], $figures[$ids[1]]);
-        $this->assertSame(['correct' => 0, 'partly_correct' => 0, 'incorrect' => 0, 'unanswered' => 2, 'percent' => 0], $figures[$ids[2]]);
+        $this->assertSame(['given' => 2, 'correct' => 1, 'partly_correct' => 0, 'incorrect' => 1, 'unanswered' => 0, 'percent' => 50], $figures[$ids[0]]);
+        $this->assertSame(['given' => 2, 'correct' => 0, 'partly_correct' => 1, 'incorrect' => 0, 'unanswered' => 1, 'percent' => 25], $figures[$ids[1]]);
+        $this->assertSame(['given' => 2, 'correct' => 0, 'partly_correct' => 0, 'incorrect' => 0, 'unanswered' => 2, 'percent' => 0], $figures[$ids[2]]);
 
         $ticks = $analysis->ticks($ids, $attempts);
         [$right, $wrong] = $this->ids($exam, 1, [0, 2]);

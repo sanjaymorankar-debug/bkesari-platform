@@ -43,6 +43,7 @@ class SyllabusTest extends TestCase
     private function paperOn(string $chapter): CompetitiveExam
     {
         $paper = app(ExamPaperService::class)->startShort($this->chapters[$chapter], $this->paperSetter());
+        $paper->update(['question_order' => 'fixed']);
         app(ExamPaperService::class)->insertQuestions($paper, array_fill(0, 5, $this->question('one_correct', [[true, 1], [false, 0], [false, 0], [false, 0]], $chapter)));
         app(ExamPaperService::class)->publish($paper);
 

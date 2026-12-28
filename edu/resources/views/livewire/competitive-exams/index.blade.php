@@ -9,6 +9,7 @@ use App\Services\ExamAccessService;
 use App\Services\ExamAttemptService;
 use App\Services\ExamPaperService;
 use App\Services\ExamReportCardService;
+use App\Services\QuestionBankService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
@@ -90,6 +91,7 @@ new #[Layout('layouts.app')] class extends Component
             'teaches' => $schoolIds !== [],
             'manages' => $manages,
             'isSetter' => $isSetter,
+            'writesBank' => app(QuestionBankService::class)->canWrite($user),
             'papers' => $papers,
             'closing' => $access->closingTimes($user, $papers->modelKeys()),
             'comingUp' => $user->hasRole('student') ? $access->comingUpFor($user) : collect(),
@@ -133,6 +135,13 @@ new #[Layout('layouts.app')] class extends Component
             </nav>
         @endif
 
+        @if ($writesBank)
+            <div class="bg-white rounded-lg shadow p-6 flex flex-wrap items-center justify-between gap-4">
+                <p class="text-sm text-gray-700">{{ $isSetter ? 'Questions by chapter and level, from the team and from teachers.' : 'Write questions for your chapters. Students get them once the paper-setting team has approved them.' }}</p>
+                <a href="{{ route('competitive-exams.bank') }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Question bank</a>
+            </div>
+        @endif
+
         @if ($isStudent)
             <div class="bg-white rounded-lg shadow p-6">
                 <h3 class="font-semibold text-gray-900 mb-1">Papers for your class</h3>
@@ -142,7 +151,7 @@ new #[Layout('layouts.app')] class extends Component
                     <div wire:key="paper-{{ $paper->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0">
                         <div>
                             <div class="text-sm font-medium text-gray-900">{{ $paper->title }}</div>
-                            <div class="text-xs text-gray-500">Std {{ $paper->standard }} &middot; {{ $paper->questions_count }} questions &middot; {{ $paper->duration_minutes }} minutes @isset ($closing[$paper->id]) &middot; closes {{ ExamClassSetting::at($closing[$paper->id]) }} @endisset</div>
+                            <div class="text-xs text-gray-500">Std {{ $paper->standard }} &middot; {{ $paper->length() }} questions &middot; {{ $paper->duration_minutes }} minutes @isset ($closing[$paper->id]) &middot; closes {{ ExamClassSetting::at($closing[$paper->id]) }} @endisset</div>
                         </div>
                         @if ($attempt?->isSubmitted())
                             <a href="{{ route('competitive-exams.result', $attempt) }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">See result</a>

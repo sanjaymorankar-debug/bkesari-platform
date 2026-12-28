@@ -4,6 +4,7 @@ use App\Models\CompetitiveExam;
 use App\Models\ExamAnswer;
 use App\Models\ExamAttempt;
 use App\Models\ExamClassSetting;
+use App\Models\ExamQuestion;
 use App\Models\SchoolClass;
 use App\Services\ExamAnalysisService;
 use App\Services\ExamAttemptService;
@@ -52,7 +53,7 @@ new #[Layout('layouts.app')] class extends Component
         $closed = $setting->isClosed();
         // The questions stay with the students until the paper has closed.
         $stats = $closed && $this->exam->isShort() && $sat->isNotEmpty() ? $analysis->questions($this->exam, $marked) : collect();
-        $questions = $stats->isEmpty() ? collect() : $this->exam->questions()->with('options')->get();
+        $questions = $stats->isEmpty() ? collect() : ExamQuestion::with('options')->findMany($stats->keys())->sortBy(fn (ExamQuestion $q): int => $stats->keys()->search($q->id))->values();
 
         return [
             'setting' => $setting,
@@ -101,7 +102,7 @@ new #[Layout('layouts.app')] class extends Component
         <div class="bg-white rounded-lg shadow p-6 overflow-x-auto">
             <h3 class="font-semibold text-gray-900 mb-4">Every student</h3>
             <table class="w-full text-sm text-left">
-                <thead class="text-gray-600 border-b"><tr>@foreach (['Roll no.', 'Name', 'Status', 'Marks', '%'] as $h) <th scope="col" class="py-2 pr-4">{{ $h }}</th> @endforeach</tr></thead>
+                <thead class="text-gray-600 border-b"><tr>@foreach (['Roll no.', 'Name', 'Status', 'Marks', '%', 'Level'] as $h) <th scope="col" class="py-2 pr-4">{{ $h }}</th> @endforeach</tr></thead>
                 <tbody>
                     @foreach ($roster as $r)
                         <tr wire:key="student-{{ $r['student']->id }}" class="border-b last:border-0">
@@ -112,10 +113,12 @@ new #[Layout('layouts.app')] class extends Component
                             <td class="py-2 pr-4">{{ $r['status'] }}{{ $r['roll'] === null ? ', has left the class' : '' }}</td>
                             <td class="py-2 pr-4 tabular-nums">{{ $r['status'] === 'Submitted' ? (float) $r['attempt']->marks_awarded.' of '.(float) $r['attempt']->marks_available : '—' }}</td>
                             <td class="py-2 pr-4 tabular-nums">{{ $r['status'] === 'Submitted' ? $r['attempt']->percentage() : '—' }}</td>
+                            <td class="py-2 pr-4">{{ $r['status'] === 'Submitted' ? (ExamQuestion::LEVELS[$r['attempt']->level_reached] ?? '—') : '—' }}</td>
                         </tr>
                     @endforeach
                 </tbody>
             </table>
+            @if ($roster->contains(fn ($r) => $r['attempt']?->adaptive)) <p class="text-xs text-gray-600 mt-4">Questions got harder or easier with each student’s answers, so read the marks together with the level.</p> @endif
         </div>
 
         @if ($exam->isShort() && $sat && ! $closed)
@@ -133,8 +136,9 @@ new #[Layout('layouts.app')] class extends Component
                         <p class="text-sm text-gray-700 mt-2">@foreach (ExamAnswer::RESULTS as $key => $label) {{ $label }}: {{ $stats[$q->id][$key] }}@if (! $loop->last) &middot; @endif @endforeach</p>
                         <ul class="mt-2 space-y-1 text-sm">
                             @foreach ($q->options as $o)
-                                <li class="flex justify-between gap-4 {{ $o->is_correct ? 'text-green-800 font-medium' : 'text-gray-600' }}"><span>{{ $o->letter() }}. {{ $o->option_text }}{{ $o->is_correct ? ' (correct)' : '' }}</span><span class="tabular-nums whitespace-nowrap">{{ $ticks[$o->id] ?? 0 }} of {{ $sat }} ticked</span></li>
+                                <li class="flex justify-between gap-4 {{ $o->is_correct ? 'text-green-800 font-medium' : 'text-gray-600' }}"><span>{{ $o->letter() }}. {{ $o->option_text }}{{ $o->is_correct ? ' (correct)' : '' }}</span><span class="tabular-nums whitespace-nowrap">{{ $ticks[$o->id] ?? 0 }} of {{ $stats[$q->id]['given'] }} ticked</span></li>
                             @endforeach
+                            @if ($q->none_correct) <li class="flex justify-between gap-4 text-green-800 font-medium"><span>None of these is correct (correct)</span><span class="tabular-nums whitespace-nowrap">{{ $ticks['none-'.$q->id] ?? 0 }} of {{ $stats[$q->id]['given'] }} ticked</span></li> @endif
                         </ul>
                     </div>
                 @endforeach

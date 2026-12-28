@@ -71,6 +71,7 @@ class StudentHistoryTest extends TestCase
     {
         $topic = ExamTopic::create(['standard' => 8, 'subject' => 'Mathematics', 'name' => $name]);
         $paper = app(ExamPaperService::class)->startShort($topic, $this->paperSetter());
+        $paper->update(['question_order' => 'fixed']);
         app(ExamPaperService::class)->insertQuestions($paper, array_fill(0, 5, $this->question('one_correct', [[true, 1], [false, 0], [false, 0], [false, 0]], $name)));
         app(ExamPaperService::class)->publish($paper);
         app(ClassTopicService::class)->complete($this->mathsTeacher, $this->class, $this->maths, $topic->id);
