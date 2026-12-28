@@ -4,7 +4,7 @@
 php artisan test
 ```
 
-786 tests (PHPUnit via Laravel's test runner). With no extra configuration this runs against in-memory SQLite (`phpunit.xml`), so it needs no database server; 5 PostgreSQL-specific tests are skipped there. [`TEST_SPEC.md`](TEST_SPEC.md) is the full test specification: every check, in order, with the counts measured for it.
+789 tests (PHPUnit via Laravel's test runner). With no extra configuration this runs against in-memory SQLite (`phpunit.xml`), so it needs no database server; 5 PostgreSQL-specific tests are skipped there. [`TEST_SPEC.md`](TEST_SPEC.md) is the full test specification: every check, in order, with the counts measured for it.
 
 ### Against PostgreSQL (what CI runs)
 
@@ -16,7 +16,7 @@ DB_DATABASE=bk_edu_test DB_USERNAME=bk_edu DB_PASSWORD=... \
 php artisan test
 ```
 
-All 730 pass on PostgreSQL 16. Tests use `RefreshDatabase`, which drops and recreates every table in that database — never point it at a database you care about. CI (the `edu` job in the repository root's `.github/workflows/ci.yml`) runs exactly this against a PostgreSQL 16 service container, then once more through PgBouncer in transaction mode with TLS as a role that is not a superuser (below), followed by a `migrate:fresh --seed` run of every migration and seeder.
+All 789 pass on PostgreSQL 16. Tests use `RefreshDatabase`, which drops and recreates every table in that database — never point it at a database you care about. CI (the `edu` job in the repository root's `.github/workflows/ci.yml`) runs exactly this against a PostgreSQL 16 service container, then once more through PgBouncer in transaction mode with TLS as a role that is not a superuser (below), followed by a `migrate:fresh --seed` run of every migration and seeder.
 
 ### Through a pooler, the way Neon serves it
 
