@@ -40,7 +40,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function with(): array
     {
-        $recentComplaints = $this->school->complaints()
+        $recentComplaints = $this->school->complaints()->where('hidden_from_school', false)
             ->select('id', 'complaint_category_id', 'status', 'created_at')
             ->with('category:id,name')
             ->latest()
@@ -530,7 +530,7 @@ new #[Layout('layouts.app')] class extends Component
     @if ($canSubmit && $verifiedTeachers->isNotEmpty())
         <section class="k-card edu-panel" aria-labelledby="teachers-title">
             <h2 id="teachers-title" class="edu-panel__title">{{ __('Rate a teacher') }}</h2>
-            <p class="edu-panel__intro">{{ __('Private and anonymous — feeds only that teacher’s own effectiveness index.') }}</p>
+            <p class="edu-panel__intro">{{ __('Anonymous. The school sees a summary once at least 5 people have rated.') }}</p>
             <ul class="edu-chips" role="list">
                 @foreach ($verifiedTeachers as $teacher)
                     <li><a href="{{ route('teacher-feedback.create', $teacher) }}" wire:navigate class="k-btn k-btn--secondary"

@@ -65,7 +65,7 @@ new #[Layout('layouts.app')] class extends Component
             // The timetable knows periods, not clock times, so nothing here says "now".
             'lessons' => $class ? app(TimetableService::class)->forClass($class)->where('weekday', Carbon::parse($todayDate)->isoWeekday())->sortBy('period')->values() : collect(),
             'closed' => $class ? app(AttendanceService::class)->closedReason($school, $todayDate) : null,
-            'papers' => $look === Look::LITTLE ? collect() : app(ExamAccessService::class)->papersFor($user)->whereDoesntHave('attempts', fn ($q) => $q->where('student_user_id', $user->id)->whereNotNull('submitted_at'))->orderByDesc('published_at')->limit(1)->get(),
+            'papers' => $look === Look::LITTLE ? collect() : app(ExamAccessService::class)->papersFor($user)->whereDoesntHave('attempts', fn ($q) => $q->where('student_user_id', $user->id)->whereNotNull('submitted_at'))->orderByRaw("case when kind = 'topic' then 0 else 1 end")->orderByDesc('published_at')->limit(2)->get()->filter(fn ($p, int $i): bool => $i === 0 || $p->isShort()),
             'card' => $school ? app(SchoolExamService::class)->cardsOf($user->id, $school->id)->first() : null,
             'own' => ! $user->isSchoolMade(),
             'openReport' => $openReport,

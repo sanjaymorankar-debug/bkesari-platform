@@ -9,23 +9,29 @@ use App\Models\SchoolRatingComponent;
 use App\Models\Setting;
 use App\Models\StudentSchoolRelationship;
 use App\Services\AIAssistService;
+use App\Services\ComplaintRouteService;
+use App\Services\FeedbackSummaryService;
 use App\Services\SchoolQualityIndexService;
+use App\Support\FeedbackChoices;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 new #[Layout('layouts.app')] class extends Component
 {
     public School $school;
+    /** Point => 1 to 5. Empty until the person chooses. */
     public array $scores = [];
+
+    /** @var list<string> keys of FeedbackChoices */
+    public array $ticked = [];
+
     public string $overallComment = '';
 
     public function mount(School $school): void
     {
         $this->school = $school;
-        foreach (SchoolRatingComponent::where('is_active', true)->get() as $dimension) {
-            $this->scores[$dimension->key] = 3;
-        }
     }
 
     private function verifiedRole(): ?string
@@ -50,15 +56,32 @@ new #[Layout('layouts.app')] class extends Component
         $role = $this->verifiedRole();
         abort_unless($role !== null, 403, 'You must be a verified parent or student of this school to rate it.');
 
+        $this->validate([
+            'scores' => ['array'],
+            'scores.*' => ['nullable', 'integer', 'between:1,5'],
+            'ticked' => ['array'],
+            'ticked.*' => ['string'],
+            'overallComment' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $known = SchoolRatingComponent::where('is_active', true)->pluck('key')->all();
+        $scores = array_map('intval', array_filter(array_intersect_key($this->scores, array_flip($known))));
+        $comment = trim($this->overallComment);
+
+        if ($scores === [] && $this->ticked === [] && $comment === '') {
+            throw ValidationException::withMessages(['scores' => 'Answer at least one question.']);
+        }
+
+        if ($comment !== '' && ($words = ComplaintRouteService::givesAway(Auth::user(), $comment)) !== []) {
+            throw ValidationException::withMessages(['overallComment' => 'This could tell people who you are: '.implode(', ', $words).'. Please take it out.']);
+        }
+
         $anonymousRef = Auth::user()->anonymousRefFor($this->school, $role);
 
-        $feedback = SchoolFeedback::create([
-            'school_id' => $this->school->id,
-            'anonymous_ref' => $anonymousRef,
+        $feedback = FeedbackSummaryService::save(SchoolFeedback::class, ['school_id' => $this->school->id], $anonymousRef, [
             'rater_role' => $role,
-            'dimension_scores' => $this->scores,
-            'overall_comment' => $this->overallComment ?: null,
-            'submitted_at' => now(),
+            'dimension_scores' => $scores,
+            'ticked' => array_values(array_intersect($this->ticked, array_keys(FeedbackChoices::SCHOOL))),
+            'overall_comment' => $comment ?: null,
         ]);
 
         AuditLog::recordAnonymous('school_feedback.submitted', $feedback, [
@@ -70,7 +93,7 @@ new #[Layout('layouts.app')] class extends Component
         app(SchoolQualityIndexService::class)->recalculate($this->school);
         $this->flagIfSpike();
 
-        $this->redirect(route('schools.show', $this->school), navigate: true);
+        $this->redirect(route('feedback.index', ['thanks' => 1]), navigate: true);
     }
 
     /**
@@ -113,24 +136,15 @@ new #[Layout('layouts.app')] class extends Component
 
     <div class="py-8 max-w-2xl mx-auto sm:px-6 lg:px-8">
         <div class="bg-white rounded-lg shadow p-6">
-            <p class="text-sm text-gray-500 mb-6">Your rating is submitted anonymously and only counted into the school's aggregate score.</p>
+            <p class="text-sm text-gray-600 mb-6">
+                Nobody is told who you are. Scores count in the school's public rating. The school reads what people write only after
+                at least {{ App\Services\FeedbackSummaryService::ENOUGH }} people have rated. You can change your answer for 30 days.
+            </p>
 
-            <form wire:submit="submit" class="space-y-4">
-                @foreach ($components as $dimension)
-                    <div>
-                        <div class="flex justify-between text-sm">
-                            <x-input-label :value="$dimension->label" />
-                            <span>{{ $scores[$dimension->key] }} / 5</span>
-                        </div>
-                        <input type="range" min="1" max="5" wire:model="scores.{{ $dimension->key }}" class="w-full" />
-                    </div>
-                @endforeach
-
-                <div>
-                    <x-input-label for="overallComment" value="Comments (optional)" />
-                    <textarea wire:model="overallComment" id="overallComment" rows="3" class="border-gray-300 rounded-md shadow-sm mt-1 w-full"></textarea>
-                </div>
-
+            <form wire:submit="submit" class="space-y-5">
+                <x-rating-form :components="$components" :choices="App\Support\FeedbackChoices::SCHOOL" comment="Write about the school (optional)">
+                    <a href="{{ route('safeguarding.report', $school) }}" wire:navigate class="underline font-medium">Tell the child safety team</a>.
+                </x-rating-form>
                 <x-primary-button>Submit Rating</x-primary-button>
             </form>
         </div>

@@ -23,7 +23,7 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 |---|---|---|
 | Sign-in, roles, bkesari account | Education | Already live with the shared account |
 | Complaints, appeals, safeguarding | Education | Anonymous by design, independent of the school |
-| Online competitive exams | Education | 200-question papers, server clock, automatic marking |
+| Online exams | Education, on the ERP's classes, teachers, students and guardians (see below) | 200-question papers, short topic papers, server clock, automatic marking |
 | School exams, marks rules, report cards | ERP, plus a class teacher's check | Teacher enters, class teacher compares names and marks, another person publishes, corrections keep history |
 | Guardian consent, data requests | Education | Per child and purpose, with retention rules |
 | Consent on paper | ERP | Education has none |
@@ -31,6 +31,37 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 | Fee dues, payments, receipts, refunds | ERP | Education only publishes fees, it does not collect them |
 | Health screenings and counselling | Education, plus the ERP's sick bay and family papers | Consent gate and access log are stricter |
 | Attendance, timetable, leave, notices, admissions, homework, certificates, library, bus, store, hostel, college | ERP | Education has none |
+
+## The exam module (owner's decision, 28 Dec 2026)
+
+- **A separate team writes every paper** (role `paper_setter`, given by the system admin or approved at the hub). Teachers and
+  school management write none, and someone who works at a school cannot, even with the role. The team sees no child's marks and
+  no school's name; it sees how many classes wait for a paper on a topic.
+- **The team keeps the topics** of each standard and subject (`exam_topics`) and short papers on them (5 to 20 questions).
+- **Every day:** the subject's teacher marks a topic completed (`class_topics`). The class gets a short paper on it at once, open to
+  the end of the next day. With no paper yet, the class gets one when the team publishes it, for up to 14 days.
+- **Full papers:** school management sets one for a class between two times. Until then the standard can practise with it.
+- **Reports go out by themselves** (`exams:finish`, every five minutes) once nobody in the class can still be writing: short papers to
+  the class's teachers, full papers also to management, students and guardians. Guardians get each report card by email.
+- **Comprehensive reports:** a class by subject, topic and student (`school-erp.class-progress`), and a student by subject and topic beside
+  the class average (`school-erp.student-progress`). Teachers and management get a summary of each class on Saturday at 5 pm.
+- **Teachers see every exam of the classes they teach**, and no other class, as for attendance. Results are also on the student's
+  school record. Lists are by roll number; nobody is ranked.
+- Students see the right answers after the last class of their school has closed.
+
+## Ratings and complaints (owner's decision, 28 Dec 2026)
+
+- **Ratings.** Students and parents rate the teachers of their own class and the school: 12 or 10 points, statements to tick, and free
+  text. One person counts once in 30 days. Nothing shows until 5 people have rated. The teacher sees the figures; the school's
+  management also reads the texts, without names, dates or classes. Ratings from before this stay private, as promised then.
+  An account the school made cannot rate: the school could sign in as the student.
+- **Complaints** go through four authorities (`ComplaintRouteService`): district and state education officer, then central education
+  officer and central vigilance officer. Officers are emailed; vigilance gets a copy of every step. An authority has 2 to 10 days, by how
+  serious it is (2 when a child's safety is at stake); then, or when the action did not solve it, the next one gets it. Only the person
+  who complained can say it is solved. They may keep it from the school.
+- No authority sees the name. It can be asked for, with a logged reason, only on a child safety complaint.
+- The system admin appoints the officers (`/admin/officers`): one level each, and nobody who works at a school. These are the platform's
+  own offices. Nothing is filed with a government body unless real officers agree to hold them.
 
 ## Releases
 

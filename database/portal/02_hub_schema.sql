@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS hub_projects (
 INSERT INTO hub_projects (key, name, path, visibility, roles, sort_order) VALUES
   ('ladwani',     'LadWani',                  '/ladwani/',     'approval', 'member,karta,operator,admin',        10),
   ('atip',        'ATIP',                     '/ATIP/',        'owner',    'owner',                              20),
-  ('edu',         'Education',                '/edu/',         'approval', 'parent,student,teacher,school_admin,admin', 30),
+  ('edu',         'Education',                '/edu/',         'approval', 'parent,student,teacher,school_admin,paper_setter,officer,admin', 30),
   ('tasklist',    'TaskList',                 '/tasklist/',    'approval', 'viewer,editor,owner',                40),
   ('driving',     'Driving Simulator',        '/driving-simulator/', 'open', 'public',                           50),
   ('environment', 'Environmental Activities', '/environment/', 'open',     'public',                             60)
@@ -34,6 +34,9 @@ ON CONFLICT (key) DO NOTHING;
 -- LadWani has a second step inside LadWani (two operators verify the person).
 ALTER TABLE hub_projects ADD COLUMN IF NOT EXISTS two_step BOOLEAN NOT NULL DEFAULT FALSE;
 UPDATE hub_projects SET two_step = TRUE WHERE key = 'ladwani' AND NOT two_step;
+-- The team that writes Education's exam papers, and government officers, whom Education's
+-- system admin then appoints to a level (28 Dec 2026). The last role stays the top one.
+UPDATE hub_projects SET roles = 'parent,student,teacher,school_admin,paper_setter,officer,admin' WHERE key = 'edu' AND roles = 'parent,student,teacher,school_admin,admin';
 -- TaskList moved from /tasks/ to /tasklist/ on 3 Nov 2026.
 UPDATE hub_projects SET path = '/tasklist/' WHERE key = 'tasklist' AND path = '/tasks/';
 

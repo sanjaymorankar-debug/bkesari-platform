@@ -32,12 +32,17 @@ class ExamAttemptService
             abort_unless($this->access->canSit($student, $exam), 403, 'This paper is not open to you.');
 
             $now = now()->startOfSecond();
+            $class = $this->access->schoolClassFor($student, $exam);
+            $ends = $now->copy()->addMinutes($exam->duration_minutes);
+            // Whoever starts late has until the paper closes for the class.
+            $closes = $class === null ? null : $exam->classSettings()->where('school_class_id', $class->id)->first()?->closes_at;
 
             return ExamAttempt::firstOrCreate(
                 ['competitive_exam_id' => $exam->id, 'student_user_id' => $student->id],
                 [
-                    'started_at' => $now, 'ends_at' => $now->copy()->addMinutes($exam->duration_minutes),
-                    'class_grade' => $this->access->classFor($student, $exam),
+                    'started_at' => $now, 'ends_at' => $closes !== null && $closes->lessThan($ends) ? $closes : $ends,
+                    'class_grade' => $class === null ? $this->access->classFor($student, $exam) : mb_substr($class->label(), 0, 20),
+                    'school_class_id' => $class?->id,
                 ],
             );
         });

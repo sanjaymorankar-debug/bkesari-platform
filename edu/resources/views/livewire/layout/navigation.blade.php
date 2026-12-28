@@ -79,10 +79,18 @@ new class extends Component
             $extra[] = $item('privacy', __('Data requests'), route('privacy.queue'), request()->routeIs('privacy.queue'), 'lock');
         }
 
+        if ($user->hasAnyRole(['district_officer', 'state_officer', 'national_admin', 'vigilance_officer'])) {
+            $extra[] = $item('complaints', __('Complaints'), route('complaints.desk'), request()->routeIs('complaints.*'), 'flag');
+        }
+        if ($user->hasAnyRole(['paper_setter', 'system_admin'])) {
+            $extra[] = $item('papers', __('Exam papers'), route('competitive-exams.index'), request()->routeIs('competitive-exams.*'), 'book');
+        }
+
         // Phones get four: Home, the one place this role goes most, alerts
         // and the profile (which also holds sign-out).
         $second = match (true) {
-            $user->hasAnyRole(['district_officer', 'state_officer', 'national_admin']) => collect($extra)->firstWhere('key', 'verification'),
+            $user->hasAnyRole(['district_officer', 'state_officer', 'national_admin', 'vigilance_officer']) => collect($extra)->firstWhere('key', 'complaints'),
+            $user->hasRole('paper_setter') => collect($extra)->firstWhere('key', 'papers'),
             default => $schools,
         };
 
@@ -98,6 +106,7 @@ new class extends Component
 @else
 @php
     $icons = [
+        'book' => '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
         'home' => '<path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
         'school' => '<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6"/>',
         'globe' => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',

@@ -4,7 +4,7 @@
 php artisan test
 ```
 
-796 tests (PHPUnit via Laravel's test runner). With no extra configuration this runs against in-memory SQLite (`phpunit.xml`), so it needs no database server; 5 PostgreSQL-specific tests are skipped there. [`TEST_SPEC.md`](TEST_SPEC.md) is the full test specification: every check, in order, with the counts measured for it.
+838 tests (PHPUnit via Laravel's test runner). With no extra configuration this runs against in-memory SQLite (`phpunit.xml`), so it needs no database server; 5 PostgreSQL-specific tests are skipped there. [`TEST_SPEC.md`](TEST_SPEC.md) is the full test specification: every check, in order, with the counts measured for it.
 
 ### Against PostgreSQL (what CI runs)
 

@@ -132,6 +132,7 @@ new #[Layout('layouts.app')] class extends Component
                         @endforeach
                     </ol>
                 @endif
+                <a href="{{ route('school-erp.topics', $school) }}" wire:navigate class="look-go look-go--plain"><x-edu-icon name="check" /><span><strong>{{ __('Mark a topic completed') }}</strong>{{ __('The class gets a short paper on it, and you get the report') }}</span><x-edu-icon name="arrow-right" /></a>
             </section>
         @endif
 

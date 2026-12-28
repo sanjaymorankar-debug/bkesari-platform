@@ -39,7 +39,7 @@ new #[Layout('layouts.app')] class extends Component
 
     private function authorizeSetter(): void
     {
-        abort_unless(app(ExamAccessService::class)->setterSchoolIds(Auth::user()) !== [], 403,
+        abort_unless(app(ExamAccessService::class)->staffSchoolIds(Auth::user()) !== [], 403,
             'This page is for teachers and school admins of a verified school.');
     }
 
@@ -55,7 +55,8 @@ new #[Layout('layouts.app')] class extends Component
     {
         $this->authorizeSetter();
 
-        $marked = $access->attemptsVisibleToSetter(Auth::user())->whereNotNull('submitted_at');
+        // Short papers have the topics page.
+        $marked = $access->attemptsVisibleToStaff(Auth::user())->whereNotNull('submitted_at')->whereHas('exam', fn ($q) => $q->where('kind', 'full'));
         $papers = CompetitiveExam::whereIn('id', (clone $marked)->select('competitive_exam_id'))
             ->orderBy('standard')->orderBy('title')->orderBy('id')->get();
         $exam = $papers->firstWhere('id', (int) $this->paper) ?? $papers->first();

@@ -3,13 +3,15 @@
 namespace Database\Seeders;
 
 use App\Models\CompetitiveExam;
+use App\Models\ExamTopic;
 use App\Services\ExamPaperService;
 use App\Support\StarterExam\StarterPaper;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * One 200-question platform paper for each standard from 4 to 12.
+ * One 200-question platform paper for each standard from 4 to 12, and their
+ * topics as the first syllabus. The demo data also gets a short paper on each.
  *
  * Safe to run again: a standard that already has its starter paper is skipped,
  * so nothing a setter or student has done is touched. Papers arrive as drafts:
@@ -39,7 +41,26 @@ class CompetitiveExamSeeder extends Seeder
                 ]);
 
                 app(ExamPaperService::class)->insertQuestions($exam, StarterPaper::questions($standard));
+
+                foreach ($exam->questions()->whereNotNull('topic')->reorder()->distinct()->orderBy('subject')->orderBy('topic')->get(['subject', 'topic']) as $q) {
+                    $topic = ExamTopic::firstOrCreate(['standard' => $standard, 'subject' => $q->subject, 'name' => $q->topic]);
+
+                    if ($publish) {
+                        $this->shortPaper($topic);
+                    }
+                }
             });
         }
+    }
+
+    /** Ten questions on one topic, when the starter paper has enough. */
+    private function shortPaper(ExamTopic $topic): void
+    {
+        $papers = app(ExamPaperService::class);
+        $short = CompetitiveExam::create([
+            'kind' => 'topic', 'exam_topic_id' => $topic->id, 'title' => $topic->name.': short paper', 'standard' => $topic->standard, 'duration_minutes' => 15,
+        ]);
+
+        $papers->fillFromPapers($short, 10) >= CompetitiveExam::TOPIC_QUESTIONS[0] ? $papers->publish($short) : $papers->deleteDraft($short);
     }
 }

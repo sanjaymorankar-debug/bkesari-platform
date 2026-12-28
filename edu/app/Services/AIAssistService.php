@@ -76,7 +76,7 @@ class AIAssistService
      */
     public function findPossibleDuplicate(School $school, string $description, int $lookbackDays = 14): ?Complaint
     {
-        $candidates = Complaint::where('school_id', $school->id)
+        $candidates = Complaint::where('school_id', $school->id)->where('hidden_from_school', false)
             ->where('created_at', '>=', now()->subDays($lookbackDays))
             ->get();
 

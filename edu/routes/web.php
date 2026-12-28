@@ -59,6 +59,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Volt::route('onboarding', 'onboarding.index')->name('onboarding')->middleware('role:parent|student|teacher');
 
+    // What parents and students think of teachers and schools, and who reads it.
+    Volt::route('ratings', 'feedback.index')->name('feedback.index')->middleware('role:parent|student');
+    Volt::route('ratings/mine', 'feedback.mine')->name('feedback.mine')->middleware('role:teacher');
+    Volt::route('schools/{school}/ratings', 'feedback.school')->name('feedback.school')->middleware('role:school_admin');
+
+    // The four levels of authority a complaint goes through.
+    Volt::route('complaints/desk', 'complaints.desk')->name('complaints.desk')->middleware('role:district_officer|state_officer|national_admin|vigilance_officer');
     Volt::route('complaints/create', 'complaints.create')->name('complaints.create')->middleware('role:parent|student');
     Volt::route('complaints/{complaint}', 'complaints.show')->name('complaints.show');
     Volt::route('feedback/create/{school}', 'feedback.create')->name('feedback.create')->middleware('role:parent|student');
@@ -87,9 +94,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('schools/{school}/notices', 'school-erp.notices')->name('school-erp.notices');
     Volt::route('schools/{school}/classes', 'school-erp.classes')->name('school-erp.classes');
     Volt::route('school-classes/{class}', 'school-erp.class')->name('school-erp.class');
+    Volt::route('school-classes/{class}/progress', 'school-erp.class-progress')->name('school-erp.class-progress');
+    Volt::route('schools/{school}/students/{student}/progress', 'school-erp.student-progress')->name('school-erp.student-progress');
     Volt::route('schools/{school}/attendance', 'school-erp.attendance')->name('school-erp.attendance');
     Volt::route('schools/{school}/leave', 'school-erp.leave')->name('school-erp.leave');
     Volt::route('schools/{school}/students/{student}', 'school-erp.student')->name('school-erp.student');
+    Volt::route('schools/{school}/topics', 'school-erp.topics')->name('school-erp.topics');
     Volt::route('schools/{school}/school-exams', 'school-erp.exams')->name('school-erp.exams');
     Volt::route('school-exams/{exam}', 'school-erp.exam')->name('school-erp.exam');
     Volt::route('school-exam-papers/{paper}', 'school-erp.paper')->name('school-erp.paper');
@@ -99,11 +109,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // see a paper depends on the school and the child, and ExamAccessService
     // decides that inside each component.
     Volt::route('exam', 'competitive-exams.index')->name('competitive-exams.index');
+    Route::get('exams', fn () => redirect()->route('competitive-exams.index'))->name('competitive-exams.address');
     Volt::route('exam/analysis', 'competitive-exams.analysis')->name('competitive-exams.analysis');
     Volt::route('exam/school', 'competitive-exams.school')->name('competitive-exams.school');
+    Volt::route('exam/topics', 'competitive-exams.topics')->name('competitive-exams.topics');
+    Volt::route('exam/{exam}/schedule', 'competitive-exams.schedule')->name('competitive-exams.schedule');
     Volt::route('exam/{exam}/edit', 'competitive-exams.edit')->name('competitive-exams.edit');
     Volt::route('exam/{exam}/take', 'competitive-exams.take')->name('competitive-exams.take');
     Volt::route('exam/{exam}/results', 'competitive-exams.results')->name('competitive-exams.results');
+    Volt::route('exam/{exam}/class/{class}', 'competitive-exams.class')->name('competitive-exams.class');
     Volt::route('exam/attempts/{attempt}', 'competitive-exams.result')->name('competitive-exams.result');
 
     // Spec section 25. Anyone signed in may report a safeguarding concern —
@@ -168,6 +182,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Volt::route('audit-log', 'admin.audit-log')->name('audit-log');
         Volt::route('fraud-flags', 'admin.fraud-flags')->name('fraud-flags');
         Volt::route('roles', 'admin.roles')->name('roles');
+        Volt::route('officers', 'admin.officers')->name('officers');
         Volt::route('moderation', 'admin.moderation')->name('moderation');
     });
 });

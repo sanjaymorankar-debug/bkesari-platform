@@ -340,20 +340,41 @@ class CompetitiveExamTest extends TestCase
 
     // ---- Writing papers --------------------------------------------------
 
-    public function test_only_a_papers_own_setters_can_edit_it(): void
+    public function test_only_the_paper_setting_team_writes_papers(): void
     {
         $school = $this->makeSchool();
-        $exam = $this->paper($school, status: 'draft');
-        $platform = $this->paper(status: 'draft');
-        $teacher = $this->makeVerifiedTeacher($school);
+        $setter = $this->paperSetter();
         $admin = User::factory()->create()->assignRole('system_admin');
+        // Someone who also works at a school writes nothing, whatever else they are.
+        $both = $this->makeVerifiedTeacher($school)->assignRole('paper_setter');
 
-        Volt::actingAs($teacher)->test('competitive-exams.edit', ['exam' => $exam])->assertOk();
-        Volt::actingAs($admin)->test('competitive-exams.edit', ['exam' => $platform])->assertOk();
-        Volt::actingAs($teacher)->test('competitive-exams.edit', ['exam' => $platform])->assertForbidden();
+        foreach ([$this->paper($school, status: 'draft'), $this->paper(status: 'draft')] as $exam) {
+            foreach ([$setter, $admin] as $user) {
+                Volt::actingAs($user)->test('competitive-exams.edit', ['exam' => $exam])->assertOk();
+            }
 
-        foreach ([$this->studentIn($school), $this->makeVerifiedTeacher($this->makeSchool()), $this->makeDistrictOfficer($school)] as $user) {
-            Volt::actingAs($user)->test('competitive-exams.edit', ['exam' => $exam])->assertForbidden();
+            foreach ([$this->studentIn($school), $this->makeVerifiedTeacher($school), $this->makeSchoolAdmin($school), $both, $this->makeDistrictOfficer($school)] as $user) {
+                Volt::actingAs($user)->test('competitive-exams.edit', ['exam' => $exam])->assertForbidden();
+                Volt::actingAs($user)->test('competitive-exams.topics')->assertForbidden();
+                Volt::actingAs($user)->test('competitive-exams.index')->set('title', 'Mine')->call('create')->assertForbidden();
+            }
+        }
+    }
+
+    public function test_the_paper_setting_team_sees_no_childs_marks(): void
+    {
+        $school = $this->makeSchool();
+        $exam = $this->paper();
+        $attempt = $this->submitted($this->studentIn($school), $exam);
+        $this->actingAs($this->paperSetter());
+
+        $this->get(route('dashboard'))->assertRedirect(route('competitive-exams.index'));
+        $this->get(route('competitive-exams.index'))->assertOk()->assertSee('Topics and short papers');
+        $this->get(route('competitive-exams.index'))->assertDontSee('Safeguarding');
+        $this->assertCount(0, auth()->user()->getAllPermissions());
+        $this->get(route('safeguarding.queue'))->assertForbidden();
+        foreach ([route('competitive-exams.result', $attempt), route('competitive-exams.results', $exam), route('competitive-exams.analysis'), route('competitive-exams.school')] as $url) {
+            $this->get($url)->assertForbidden();
         }
     }
 
@@ -362,7 +383,7 @@ class CompetitiveExamTest extends TestCase
         $school = $this->makeSchool();
         $exam = $this->paper($school, status: 'draft');
 
-        Volt::actingAs($this->makeVerifiedTeacher($school))->test('competitive-exams.edit', ['exam' => $exam])
+        Volt::actingAs($this->paperSetter())->test('competitive-exams.edit', ['exam' => $exam])
             ->set('answerType', 'multiple_correct')
             ->set('questionText', 'Which are even?')
             ->set('options', [
@@ -385,7 +406,7 @@ class CompetitiveExamTest extends TestCase
             ['text' => 'c', 'is_correct' => false, 'marks' => '0'], ['text' => 'd', 'is_correct' => false, 'marks' => '0'],
         ];
 
-        $page = Volt::actingAs($this->makeVerifiedTeacher($school))->test('competitive-exams.edit', ['exam' => $exam])
+        $page = Volt::actingAs($this->paperSetter())->test('competitive-exams.edit', ['exam' => $exam])
             // The browser must accept what the server does: a third of a mark off is common.
             ->assertSeeHtml('step="0.01"')
             ->set('questionText', 'Pick')->set('options', $options('0.004', '0'))
@@ -399,7 +420,7 @@ class CompetitiveExamTest extends TestCase
     public function test_the_setter_is_warned_only_when_ticking_everything_pays_in_full(): void
     {
         $school = $this->makeSchool();
-        $teacher = $this->makeVerifiedTeacher($school);
+        $teacher = $this->paperSetter();
         $warned = fn (array $options): bool => str_contains(
             Volt::actingAs($teacher)->test('competitive-exams.edit', [
                 'exam' => $this->paper($school, status: 'draft', questions: [$this->question('multiple_correct', $options)]),
@@ -478,21 +499,17 @@ class CompetitiveExamTest extends TestCase
         }
     }
 
-    public function test_a_setter_copies_a_platform_paper_but_not_another_schools(): void
+    public function test_a_setter_copies_a_paper_for_every_school(): void
     {
-        $school = $this->makeSchool();
-        $teacher = $this->makeVerifiedTeacher($school);
-        $platform = $this->paper();
-        $foreign = $this->paper($this->makeSchool());
+        $source = $this->paper();
+        Volt::actingAs($this->paperSetter())->test('competitive-exams.index')->set('copyId', (string) $source->id)->call('copy')->assertRedirect();
 
-        Volt::actingAs($teacher)->test('competitive-exams.index')->set('copyId', (string) $platform->id)->call('copy')->assertRedirect();
-
-        $copy = CompetitiveExam::where('school_id', $school->id)->sole();
+        $copy = CompetitiveExam::whereKeyNot($source->id)->sole();
+        $this->assertNull($copy->school_id);
         $this->assertFalse($copy->isPublished());
         $this->assertSame([4.0, 4.0], $copy->questions()->with('options')->get()->map->fullMarks()->all());
 
-        Volt::actingAs($teacher)->test('competitive-exams.index')->set('copyId', (string) $foreign->id)->call('copy')->assertForbidden();
-        Volt::actingAs($teacher)->test('competitive-exams.index')->set('schoolId', '')->set('title', 'Mine')->call('create')->assertForbidden();
+        Volt::actingAs($this->makeVerifiedTeacher($this->makeSchool()))->test('competitive-exams.index')->set('copyId', (string) $source->id)->call('copy')->assertForbidden();
     }
 
     // ---- Data rights -----------------------------------------------------
@@ -524,7 +541,7 @@ class CompetitiveExamTest extends TestCase
         foreach ([
             'student' => [$this->makeVerifiedStudent($school), 'परीक्षा'],
             'parent' => [$this->makeVerifiedParent($school), 'ऑनलाइन परीक्षेचे निकाल'],
-            'teacher' => [$this->makeVerifiedTeacher($school), 'स्पर्धा परीक्षा'],
+            'teacher' => [$this->makeVerifiedTeacher($school), 'परीक्षा अहवाल'],
         ] as $role => [$user, $label]) {
             $this->actingAs($user)->withUnencryptedCookie('k_lang', 'mr')->get(route("dashboard.{$role}"))
                 ->assertOk()->assertSeeInOrder([$link, $label], false);
