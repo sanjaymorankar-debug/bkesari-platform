@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\DailyPapersMail;
 use App\Mail\ExamReportCardMail;
 use App\Models\ExamAttempt;
 use App\Models\ExamReportEmail;
@@ -24,6 +25,9 @@ class ExamReportCardService
     /** After this many failures the report waits for the guardian to ask for it. */
     public const MAX_TRIES = 5;
 
+    /** The day's chapter papers go out from this hour, Indian time. */
+    public const DAILY_FROM_HOUR = 19;
+
     /** Reports older than this are not sent by themselves, e.g. after mail was off for a month. */
     private const DUE_DAYS = 7;
 
@@ -43,7 +47,7 @@ class ExamReportCardService
     /** Send to every guardian who has not had it yet. Returns how many were sent. */
     public function sendFor(ExamAttempt $attempt): int
     {
-        // A short paper comes almost every day: families see it on screen, not in their inbox.
+        // Short papers go in one email a day (sendDaily), not one each.
         if (! $attempt->refresh()->isSubmitted() || $attempt->exam->isShort()) {
             return 0;
         }
@@ -89,7 +93,59 @@ class ExamReportCardService
         return $sent;
     }
 
+    /**
+     * From seven in the evening: the chapter papers a child has answered since
+     * the last such email, all in one. An unsent one is tried again next time.
+     */
+    public function sendDaily(int $limit = 200): int
+    {
+        if (now('Asia/Kolkata')->hour < self::DAILY_FROM_HOUR) {
+            return 0;
+        }
+
+        $sent = 0;
+        $byStudent = ExamAttempt::whereNotNull('submitted_at')->where('submitted_at', '>=', now()->subDays(3))
+            ->whereHas('exam', fn ($q) => $q->where('kind', 'topic'))
+            ->whereExists(fn ($query) => $query->selectRaw('1')->from('parent_school_relationships as p')->join('users', 'users.id', '=', 'p.user_id')
+                ->whereColumn('p.student_user_id', 'exam_attempts.student_user_id')->where('p.status', 'verified')->whereNotNull('users.email_verified_at')
+                ->whereNotExists(fn ($done) => $done->selectRaw('1')->from('exam_report_emails as e')
+                    ->whereColumn('e.exam_attempt_id', 'exam_attempts.id')->whereColumn('e.guardian_user_id', 'p.user_id')
+                    ->where(fn ($q) => $q->whereNotNull('e.sent_at')->orWhere('e.tries', '>=', self::MAX_TRIES))))
+            ->with(['exam.topic', 'student:id,name'])->oldest('submitted_at')->oldest('id')->limit($limit)->get()->toBase()->groupBy('student_user_id');
+
+        foreach ($byStudent as $studentId => $attempts) {
+            foreach ($this->guardiansOf((int) $studentId) as $guardian) {
+                $mine = $attempts->map(fn (ExamAttempt $a): array => ['attempt' => $a, 'row' => $this->claim($a, $guardian)])->filter(fn (array $m): bool => $m['row'] !== null);
+
+                if ($mine->isEmpty()) {
+                    continue;
+                }
+
+                try {
+                    Mail::to($guardian->email)->send(new DailyPapersMail($attempts->first()->student, $mine->pluck('attempt')->values()));
+                } catch (\Throwable $e) {
+                    Log::warning('Daily papers not sent', ['guardian_user_id' => $guardian->id, 'error' => $e::class]);
+
+                    continue;
+                }
+
+                ExamReportEmail::whereKey($mine->pluck('row.id')->all())->update(['sent_at' => now()]);
+                $sent++;
+            }
+        }
+
+        return $sent;
+    }
+
     private function send(ExamAttempt $attempt, User $guardian): bool
+    {
+        $row = $this->claim($attempt, $guardian);
+
+        return $row !== null && $this->deliver($row, $attempt, $guardian);
+    }
+
+    /** This report to this guardian is ours to send now, or null when it is not. */
+    private function claim(ExamAttempt $attempt, User $guardian): ?ExamReportEmail
     {
         $row = ExamReportEmail::createOrFirst(['exam_attempt_id' => $attempt->id, 'guardian_user_id' => $guardian->id])->refresh();
 
@@ -100,7 +156,7 @@ class ExamReportCardService
             ->where(fn ($q) => $q->where('tries', 0)->orWhere('updated_at', '<=', now()->subMinutes(4)))
             ->update(['tries' => $row->tries + 1]);
 
-        return $claimed === 1 && $this->deliver($row, $attempt, $guardian);
+        return $claimed === 1 ? $row : null;
     }
 
     private function deliver(ExamReportEmail $row, ExamAttempt $attempt, User $guardian): bool

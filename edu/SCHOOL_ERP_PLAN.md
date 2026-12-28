@@ -22,7 +22,7 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 | Feature | Taken from | Why |
 |---|---|---|
 | Sign-in, roles, bkesari account | Education | Already live with the shared account |
-| Complaints, appeals, safeguarding | Education | Anonymous by design, independent of the school |
+| Complaints, appeals, safeguarding | Education, through four government authorities (see below) | Anonymous by design, independent of the school |
 | Online exams | Education, on the ERP's classes, teachers, students and guardians (see below) | 200-question papers, short topic papers, server clock, automatic marking |
 | School exams, marks rules, report cards | ERP, plus a class teacher's check | Teacher enters, class teacher compares names and marks, another person publishes, corrections keep history |
 | Guardian consent, data requests | Education | Per child and purpose, with retention rules |
@@ -47,6 +47,24 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
   school record. Lists are by roll number; nobody is ranked.
 - Students see the right answers after the last class of their school has closed.
 
+## Syllabus, reports, ratings and complaints (owner's decisions, 28 Dec 2026)
+
+- **The syllabus** is the team's list of chapters (`exam_topics`) with an order and the lessons each needs (`position`, `days`).
+  A teacher marks chapters completed in that order only. The dates of the plan come from the timetable, working days and
+  holidays, from the day the teacher got the subject; the page says how many chapters the class is behind.
+- **Teach again:** a completed chapter can go on the teacher's list, with a note. "Taught again" gives the class another
+  short paper on it, one it has not had; the last paper counts in the reports.
+- **Progress reports** (`ProgressReportService`): every student in a subject, every subject of a class, and one student in every
+  subject, to print or save. Management sees every class, a teacher the classes they teach, a family its own child. No ranks.
+- **Guardians get an email** with the full report card at once, and one email each evening (from 7 pm IST) with the day's short
+  papers. Only to an address that is confirmed. The subject line has no child's name.
+- **Ratings** (`ratings.index`): students and guardians rate their own teachers and the school: a feeling, the questions, boxes to
+  tick and words. Once a month each; a new one replaces that month's. A teacher or school reads answers only when at least
+  5 people have rated. Names, phone numbers and emails are taken out of the words. A serious answer shows Childline 1098 and the
+  child safety form.
+- **Complaints** climb four authorities (`ComplaintLadder`): district officer, state officer (State), central education officer,
+  central vigilance team (Centre). See `SECURITY_PRIVACY.md`.
+
 ## Releases
 
 | Release | Contents | State |
@@ -61,6 +79,9 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 
 ## Before real use
 
+- **Officers must be appointed** at `/admin/officers`, each at their level and area. Until one is, a complaint waits (the system
+  admin is told) and goes to the first officer appointed. The platform is not connected to any government system; the officers
+  are people who agreed to use it.
 - The CBSE numbers in `App\Support\MarksRules` came from the ERP and must be checked against the board's documents.
 - The retention periods for attendance, leave and marks in `App\Support\DataRetention` need legal review.
 - On bkesari.com the hub asks everyone for a bkesari account before `/edu` opens (D-039). A student without an email

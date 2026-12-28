@@ -117,6 +117,7 @@ new #[Layout('layouts.app')] class extends Component
                 @foreach ($schoolRecords as $schoolId)
                     <a href="{{ route('school-erp.student', [$schoolId, Auth::id()]) }}" wire:navigate><x-edu-icon name="atip" />{{ __('Attendance and results') }}</a>
                 @endforeach
+                <a href="{{ route('ratings.index') }}" wire:navigate><x-edu-icon name="star" />{{ __('Rate my teachers') }}</a>
                 <a href="{{ route('help') }}" wire:navigate><x-edu-icon name="hand" />{{ __('Get help') }}</a>
             </nav>
         @endif

@@ -101,7 +101,7 @@ new #[Layout('layouts.app')] class extends Component
             $mySchools->isEmpty() => ['title' => __('Link your school'), 'text' => __('Your school approves the link. Then you can rate it, raise a concern and, with your consent, follow your child’s growth.'), 'href' => route('onboarding'), 'action' => __('Link my school')],
             ! $mySchools->contains('status', 'verified') => ['title' => __('Waiting for your school'), 'text' => __('Your school has not approved your link yet. You can still look around.'), 'href' => route('schools.index'), 'action' => __('Find a school')],
             $openComplaint !== null => ['title' => __('Your complaint :number', ['number' => $openComplaint->complaint_number]), 'text' => __('Status: :status. See what has happened since.', ['status' => __(ucfirst(str_replace('_', ' ', $openComplaint->status)))]), 'href' => route('complaints.show', $openComplaint), 'action' => __('Open complaint')],
-            default => ['title' => __('Something not right at school?'), 'text' => __('Raise it privately. The school sees that a verified parent raised it, never who.'), 'href' => route('complaints.create'), 'action' => __('Report a problem')],
+            default => ['title' => __('Something not right at school?'), 'text' => __('It goes to the government officers, with a copy to the central vigilance team. Nobody sees your name.'), 'href' => route('complaints.create'), 'action' => __('Report a problem')],
         };
 
         // What needs an answer from this parent, most pressing first. A
@@ -224,7 +224,7 @@ new #[Layout('layouts.app')] class extends Component
 
         <section class="look-card" aria-labelledby="complaints-title">
             <div class="look-bar-head"><h2 id="complaints-title">{{ __('My Complaints') }}</h2><a href="{{ route('complaints.create') }}" wire:navigate>{{ __('Report a problem') }}</a></div>
-            <p>{{ __('Raise it privately. The school sees that a verified parent raised it, never who.') }}</p>
+            <p>{{ __('It goes to the government officers, with a copy to the central vigilance team. Nobody sees your name.') }}</p>
             @if ($openComplaint)
                 <p><strong>{{ $openComplaint->subject }}.</strong> {{ __('Status: :status. See what has happened since.', ['status' => __(ucfirst(str_replace('_', ' ', $openComplaint->status)))]) }}</p>
             @endif
@@ -245,6 +245,10 @@ new #[Layout('layouts.app')] class extends Component
             @endif
             <p class="look-note">{{ __('Facing pressure or unfair treatment after raising a concern? Report it separately; it is reviewed first.') }} <a href="{{ route('retaliation.create') }}" wire:navigate>{{ __('Report Retaliation') }}</a></p>
         </section>
+
+        @if ($mySchools->contains('status', 'verified'))
+            <a href="{{ route('ratings.index') }}" wire:navigate class="look-go look-go--plain"><x-edu-icon name="star" /><span><strong>{{ __('Rate teachers and school') }}</strong>{{ __('Your name is not kept with it') }}</span><x-edu-icon name="arrow-right" /></a>
+        @endif
 
         <section class="look-card" aria-labelledby="schools-title">
             <div class="look-bar-head"><h2 id="schools-title">{{ __('My Schools') }}</h2><a href="{{ route('schools.index') }}" wire:navigate>{{ __('Find School') }}</a></div>

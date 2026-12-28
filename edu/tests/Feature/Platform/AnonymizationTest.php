@@ -57,6 +57,7 @@ class AnonymizationTest extends TestCase
         $schoolAdmin = $this->makeSchoolAdmin($school);
 
         Volt::actingAs($parent)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Privacy test complaint')
@@ -69,7 +70,9 @@ class AnonymizationTest extends TestCase
 
         $this->assertStringNotContainsString('Very Distinctive Real Name', $html);
         $this->assertStringNotContainsString('realparent@example.com', $html);
-        $this->assertStringContainsString($complaint->anonymous_ref, $html);
+        // Not even the pseudonym: it is the same on every complaint of one person.
+        $this->assertStringNotContainsString($complaint->anonymous_ref, $html);
+        $this->assertStringContainsString('anonymous verified parent', $html);
     }
 
     public function test_identity_resolution_requires_permission(): void
@@ -185,6 +188,7 @@ class AnonymizationTest extends TestCase
         $parent = $this->makeVerifiedParent($school);
 
         Volt::actingAs($parent)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Chemistry lab has no running water')
@@ -404,6 +408,7 @@ class AnonymizationTest extends TestCase
     private function fileComplaint(User $user, School $school, $category, string $subject): Complaint
     {
         Volt::actingAs($user)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', $subject)
@@ -423,6 +428,7 @@ class AnonymizationTest extends TestCase
         $admin = $this->makeSchoolAdmin($school);
 
         Volt::actingAs($parent)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Fee receipt not issued')

@@ -87,6 +87,9 @@ class RolesAndPermissionsSeeder extends Seeder
             // Spec section 6 role 10 — receives and tracks mandatory-reporting
             // escalations and cannot be bypassed on safeguarding cases.
             'child_safety_officer' => ['handle-safeguarding-cases'],
+            // The last of the four authorities a complaint climbs. Reads every
+            // case and every officer's action, and never who complained.
+            'central_vigilance' => [],
             // Writes the exam papers for every school, and sees no child's marks.
             'paper_setter' => [],
             'district_officer' => ['review-district-complaints', 'access-protected-identity', 'handle-safeguarding-cases'],

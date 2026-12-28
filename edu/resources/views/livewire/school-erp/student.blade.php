@@ -179,7 +179,8 @@ new #[Layout('layouts.app')] class extends Component
 
         @if ($online->isNotEmpty())
             <div class="bg-white rounded-lg shadow p-6">
-                <h3 class="font-semibold text-gray-900 mb-4">Online exams and topic papers</h3>
+                <h3 class="font-semibold text-gray-900 mb-4">Online exams and chapter papers</h3>
+                <p class="text-sm mb-4"><a href="{{ route('school-erp.student-progress', [$school, $student]) }}" wire:navigate class="text-indigo-600 hover:underline">Progress report, every subject</a></p>
                 @foreach ($online as $a)
                     <p wire:key="online-{{ $a->id }}" class="flex flex-wrap justify-between gap-3 text-sm py-2 border-b last:border-0"><a href="{{ route('competitive-exams.result', $a) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $a->exam->title }}</a>
                         <span class="text-gray-700">{{ (float) $a->marks_awarded }} of {{ (float) $a->marks_available }} marks ({{ $a->percentage() }}%), {{ $a->submitted_at->timezone('Asia/Kolkata')->format('j M Y') }}</span></p>

@@ -301,6 +301,7 @@ class AuditLoggingTest extends TestCase
         SchoolStaff::create(['user_id' => $both->id, 'school_id' => $school->id, 'designation' => 'Clerk']);
 
         Volt::actingAs($both)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Staff room roof leaks onto the corridor')
@@ -372,6 +373,7 @@ class AuditLoggingTest extends TestCase
     {
         [$school, $complaint, $submitter] = $this->submittedComplaint();
         $officer = $this->makeDistrictOfficer($school);
+        $complaint->update(['is_child_safety_flag' => true]);
 
         Volt::actingAs($officer)->test('complaints.show', ['complaint' => $complaint])
             ->set('identityReason', 'Child safety escalation requires contacting the family directly.')
@@ -453,6 +455,7 @@ class AuditLoggingTest extends TestCase
         $parent = $this->makeVerifiedParent($school);
 
         Volt::actingAs($parent)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Fee receipt not issued')

@@ -19,6 +19,7 @@ class ComplaintFlowTest extends TestCase
         $parent = $this->makeVerifiedParent($school);
 
         Volt::actingAs($parent)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Bus arrives very late every day')
@@ -44,6 +45,7 @@ class ComplaintFlowTest extends TestCase
         $unlinkedParent->assignRole('parent');
 
         Volt::actingAs($unlinkedParent)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Test subject')
@@ -62,6 +64,7 @@ class ComplaintFlowTest extends TestCase
         $schoolAdmin = $this->makeSchoolAdmin($school);
 
         Volt::actingAs($parent)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Fee receipt not issued')
@@ -95,6 +98,7 @@ class ComplaintFlowTest extends TestCase
         $schoolAdmin = $this->makeSchoolAdmin($school);
 
         Volt::actingAs($parent)->test('complaints.create')
+            ->set('tellSchool', true)
             ->set('schoolId', (string) $school->id)
             ->set('complaintCategoryId', (string) $category->id)
             ->set('subject', 'Unsafe playground equipment')

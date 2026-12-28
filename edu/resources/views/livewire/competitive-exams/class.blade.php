@@ -84,7 +84,7 @@ new #[Layout('layouts.app')] class extends Component
                 <div class="bg-gray-50 rounded p-4"><dt class="text-sm text-gray-600">May need help</dt><dd class="text-2xl font-semibold text-gray-900">{{ $sat ? $help->count() : '—' }}</dd></div>
             </dl>
             @if ($help->isNotEmpty())
-                <p class="text-sm text-gray-700 mt-4">Under {{ self::HELP_BELOW }}% of the marks: {{ $help->map(fn ($r) => $r['student']->name)->join(', ') }}.</p>
+                <p class="text-sm text-gray-700 mt-4">Under {{ self::HELP_BELOW }}% of the marks: {{ $help->map(fn ($r) => $r['student']->name)->join(', ') }}.@if ($exam->isShort() && $closed) If the chapter needs another lesson, put it on your list with “Teach again” on the syllabus page.@endif</p>
             @endif
         </div>
 

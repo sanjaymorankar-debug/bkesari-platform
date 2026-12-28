@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\CollectsRating;
 use App\Models\AuditLog;
 use App\Models\FraudFlag;
 use App\Models\ParentSchoolRelationship;
@@ -11,15 +12,16 @@ use App\Models\TeacherSchoolRelationship;
 use App\Models\User;
 use App\Services\AIAssistService;
 use App\Services\TeacherEffectivenessIndexService;
+use App\Support\RatingForm;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 new #[Layout('layouts.app')] class extends Component
 {
+    use CollectsRating;
+
     public User $teacher;
-    public array $scores = [];
-    public string $overallComment = '';
 
     public function mount(User $teacher): void
     {
@@ -27,7 +29,7 @@ new #[Layout('layouts.app')] class extends Component
 
         $this->teacher = $teacher;
         foreach (TeacherRatingComponent::where('is_active', true)->get() as $dimension) {
-            $this->scores[$dimension->key] = 3;
+            $this->scores[$dimension->key] = null;
         }
     }
 
@@ -85,15 +87,10 @@ new #[Layout('layouts.app')] class extends Component
         $role = Auth::user()->hasRole('parent') ? 'parent' : 'student';
         $anonymousRef = Auth::user()->anonymousRefFor(\App\Models\School::findOrFail($schoolId), $role);
 
-        $feedback = TeacherFeedback::create([
-            'teacher_user_id' => $this->teacher->id,
-            'school_id' => $schoolId,
-            'anonymous_ref' => $anonymousRef,
-            'rater_role' => $role,
-            'dimension_scores' => $this->scores,
-            'overall_comment' => $this->overallComment ?: null,
-            'submitted_at' => now(),
-        ]);
+        $answers = $this->ratingAnswers(TeacherRatingComponent::where('is_active', true)->pluck('key')->all(), array_keys(RatingForm::TEACHER_BOXES));
+        $feedback = TeacherFeedback::where('teacher_user_id', $this->teacher->id)->where('anonymous_ref', $anonymousRef)->where('submitted_at', '>=', $this->monthStart())->first()
+            ?? new TeacherFeedback(['teacher_user_id' => $this->teacher->id, 'school_id' => $schoolId, 'anonymous_ref' => $anonymousRef, 'rater_role' => $role]);
+        $feedback->fill($answers)->save();
 
         AuditLog::recordAnonymous('teacher_feedback.submitted', $feedback, [
             'anonymous_ref' => $anonymousRef,
@@ -104,7 +101,8 @@ new #[Layout('layouts.app')] class extends Component
         app(TeacherEffectivenessIndexService::class)->recalculate($this->teacher);
         $this->flagIfSpike();
 
-        $this->redirect(route('schools.show', $schoolId), navigate: true);
+        $this->thank($this->teacher->name);
+        $this->redirect(route('ratings.index'), navigate: true);
     }
 
     /**
@@ -146,26 +144,11 @@ new #[Layout('layouts.app')] class extends Component
 
     <div class="py-8 max-w-2xl mx-auto sm:px-6 lg:px-8">
         <div class="bg-white rounded-lg shadow p-6">
-            <p class="text-sm text-gray-500 mb-6">
-                Your rating is anonymous and private — it only feeds this teacher's own Teacher Effectiveness Index,
-                which is never shown publicly or to the school (spec section AI).
-            </p>
+            <p class="text-sm text-gray-600 mb-6">Your name is not kept with this. The teacher sees the answers of everyone together, and only when at least {{ RatingForm::SHOW_FROM }} people have rated. The school does not see them.</p>
 
-            <form wire:submit="submit" class="space-y-4">
-                @foreach ($components as $dimension)
-                    <div>
-                        <div class="flex justify-between text-sm">
-                            <x-input-label :value="$dimension->label" />
-                            <span>{{ $scores[$dimension->key] }} / 5</span>
-                        </div>
-                        <input type="range" min="1" max="5" wire:model="scores.{{ $dimension->key }}" class="w-full" />
-                    </div>
-                @endforeach
-
-                <div>
-                    <x-input-label for="overallComment" value="Comments (optional)" />
-                    <textarea wire:model="overallComment" id="overallComment" rows="3" class="border-gray-300 rounded-md shadow-sm mt-1 w-full"></textarea>
-                </div>
+            <form wire:submit="submit" class="space-y-8">
+                <x-rating-fields :components="$components" :questions="RatingForm::TEACHER" :scale="RatingForm::SCALE" :boxes="RatingForm::TEACHER_BOXES"
+                    :feeling-label="auth()->user()->hasRole('parent') ? 'How does your child feel in this teacher’s lessons?' : 'How do you feel in this teacher’s lessons?'" comment-label="Do you want to write something about the teacher?" />
 
                 <x-primary-button>Submit Rating</x-primary-button>
             </form>

@@ -88,6 +88,8 @@ trait AssertsAnonymityInvariants
             // The complaint's own writers.
             'complaint_responses.responder_user_id' => $viaComplaint('complaint_responses', 'r', 'responder_user_id'),
             'complaint_status_history.changed_by_user_id' => $viaComplaint('complaint_status_history', 'h', 'changed_by_user_id'),
+            'complaint_steps.acted_by_user_id' => $viaComplaint('complaint_steps', 'st', 'acted_by_user_id'),
+            'complaint_steps.reviewed_by_user_id' => $viaComplaint('complaint_steps', 'sr', 'reviewed_by_user_id'),
 
             // Reversing a ref, and deciding an escalation.
             'identity_access_logs.officer_user_id' => $viaOwnRef('identity_access_logs', 'il', 'officer_user_id'),

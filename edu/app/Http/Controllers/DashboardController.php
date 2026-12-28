@@ -26,6 +26,7 @@ class DashboardController extends Controller
             $user->hasRole('counsellor') => redirect()->route('counselling.portal'),
             // The DPO's work is the request queue.
             $user->hasRole('data_protection_officer') => redirect()->route('privacy.queue'),
+            $user->hasRole('central_vigilance') => redirect()->route('complaints.queue'),
             // The paper-setting team's work is the papers.
             $user->hasRole('paper_setter') => redirect()->route('competitive-exams.index'),
             $user->hasRole('district_officer') => redirect()->route('dashboard.district'),

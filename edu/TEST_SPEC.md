@@ -358,6 +358,10 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-28 | An import saves all rows or none; a second record with the name and birth date of a student already at the school needs a person to say they are two children; the new year starts once, in one step, with every student planned and no draft exam left behind; no class, teacher or room is in two places at once; a notice reaches only its audience; an Aadhaar number is refused in a file or a notice | `SchoolErpOfficeTest` |
 | EDU-CR-29 | The look and menu (`App\Support\Look`, `App\Support\Menu`) follow the class, then the age: `little` Std 1 to 3, `explorer` 4 to 7, `teen` 8 to 12, `family` parents, `work` teachers and offices. A phone bar holds at most four places and More; every link in a menu opens for the person who sees it, a school-made account included; Help is one tap from every student home; no home shows points, ranks or scores of a child, or says "now" while the timetable has no clock times; the office's search finds only its own students | `LookTest`, `OwnAccountTest` |
 | EDU-CR-30 | Only the paper-setting team (and the system admin) writes exam papers, never anyone who works at a school; the team sees no child's marks. A short paper opens to a class only when the teacher of that subject marks its topic completed. A teacher sees online results of the classes they teach and no others; class reports are sent once, when nobody can still be writing; right answers wait until the school's last class has closed | `ExamsInTheErpTest`, `CompetitiveExamTest` |
+| EDU-CR-31 | A complaint goes to the lowest authority with an officer and a copy to vigilance, never to the school unless the submitter ticks it or an officer asks; it climbs once per missed date, on the submitter's no, or on vigilance's "not enough"; level 4 is the last | `ComplaintLadderTest` |
+| EDU-CR-32 | Nobody on the way can tell who complained: no page, email, notification or stored row joins a complaint to its submitter; an identity is revealed only for a child-safety complaint, with a reason, and vigilance is told; no one acts on their own complaint or one about the school they work at | `ComplaintLadderTest`, `AnonymizationTest` |
+| EDU-CR-33 | A rating is read only from five people up and never with who gave it; one person counts once a month; a teacher sees their own only | `RatingsTest` |
+| EDU-CR-34 | A teacher completes chapters in the syllabus order; progress reports reach management, the teachers of that class, and a child's own family, nobody else; guardians get one email an evening, only at a confirmed address | `SyllabusAndReportsTest` |
 
 ### R3 — change-area map
 
@@ -672,6 +676,12 @@ S3a SQLite 790 passed, 6 skipped; S3a PostgreSQL 794 passed, 1 skipped, 1 failed
 SQLite 809 passed, 6 skipped; S3a PostgreSQL 813 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison
 matches (7,883 lines). By hand in a browser: a teacher completes a topic, a student answers, the sweep reports to the teacher; the
 team's topic list; management sets a paper for a class. S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Syllabus, reports, ratings and the four levels, 2026-12-28**: 839 tests (`ComplaintLadderTest` 13, `RatingsTest` 7, `SyllabusAndReportsTest` 5),
+103 tables, 79 migrations. S3a SQLite 833 passed, 6 skipped; S3a PostgreSQL 837 passed, 1 skipped, 1 failed (the same `pdo_pgsql`
+check, which passes in CI). S3c's schema comparison matches (7,990 lines). Hub: 238 passed. By hand in a browser: a teacher's syllabus,
+teach again and progress reports; a student rates at 375 px; a parent complains, the district officer answers, vigilance sends it
+up, the parent follows it. S3d, S4, S5, S6 and S7 were **not** run on it.
 
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,

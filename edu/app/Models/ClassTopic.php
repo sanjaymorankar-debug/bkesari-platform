@@ -7,12 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** A topic a teacher has completed with a class, and the short paper that gave the class. */
-#[Fillable(['school_class_id', 'school_subject_id', 'exam_topic_id', 'completed_on', 'completed_by_user_id', 'exam_class_setting_id'])]
+#[Fillable(['school_class_id', 'school_subject_id', 'exam_topic_id', 'completed_on', 'completed_by_user_id', 'exam_class_setting_id', 'revisit', 'revisit_note'])]
 class ClassTopic extends Model
 {
     protected function casts(): array
     {
-        return ['completed_on' => 'date:Y-m-d'];
+        return ['completed_on' => 'date:Y-m-d', 'revisit' => 'boolean'];
     }
 
     public function schoolClass(): BelongsTo

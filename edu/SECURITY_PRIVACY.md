@@ -19,7 +19,31 @@ This isn't a view or a hidden column — `complaints.anonymous_ref` and `school_
 2. Requires a non-empty `reason` argument — throws a `ValidationException` without one, so there is no code path that reveals an identity without recording why
 3. Writes one row to `identity_access_logs` (officer, anonymous_ref, action, reason, timestamp) on every call, whether or not the lookup succeeds
 
-The Complaint detail page's "Reveal Submitter Identity" panel (visible only to users who both pass the `review` policy and hold `access-protected-identity`) surfaces this as a required reason field, server-validated at a minimum of 10 characters before the reveal proceeds. What's **not yet built**: a dedicated admin screen for browsing/searching identity-access logs beyond the general audit log viewer at `/admin/audit-log`.
+**Since 28 Dec 2026 this is open only for a child-safety complaint** (`ComplaintPolicy::revealIdentity`), never to the vigilance team, and the vigilance team is told of each reveal with its reason. For every other complaint nobody can ask who sent it. The Complaint detail page's "Reveal Submitter Identity" panel surfaces this as a required reason field, server-validated at a minimum of 10 characters before the reveal proceeds. What's **not yet built**: a dedicated admin screen for browsing/searching identity-access logs beyond the general audit log viewer at `/admin/audit-log`.
+
+## The way of a complaint (owner's decision, 28 Dec 2026)
+
+`App\Services\ComplaintLadder` sends a complaint straight to the government officers, not to the school:
+
+| Level | Authority | |
+|---|---|---|
+| 1 | District education officer | State |
+| 2 | State education officer | State |
+| 3 | Central education officer (`national_admin`) | Centre |
+| 4 | Central vigilance team (`central_vigilance`) | Centre |
+
+- The responsible officers and the vigilance team get an app notification and an email. The email has the number, school, category
+  and last date; it has no name, no `anonymous_ref` and not the words of the complaint, which are read after signing in.
+- It moves up when the last date passes (critical 3 days, high 7, others 15), when the submitter says it is not solved, or when the
+  vigilance team finds the action was not enough. `complaint_steps` keeps every step; the submitter sees them all.
+- A level with nobody appointed is passed over and recorded. With nobody anywhere it waits for the first officer appointed.
+- An officer who sent the complaint, or who works at that school, cannot act on it and is not told of it.
+- The school sees a complaint only when the submitter ticks it or an officer asks the school to answer.
+- `App\Support\PersonalDetails` takes the submitter's and their children's names, phone numbers and emails out of the text before
+  it is saved; an evidence file loses its own name. **It cannot find everything**: a nickname, another child's name, or a photo that
+  shows a face or a name stays, and a complaint only one family could make can still point to them. The form says so.
+- An account the school made for a student can rate, but not complain: the school can set its password and could read the
+  complaint. The student can report to the child safety team, call 1098, or first make the account their own.
 
 ## Audit trails (and why one of them records nobody)
 
@@ -173,7 +197,7 @@ user column for it to leak.
 
 ## RBAC
 
-`spatie/laravel-permission`, 10 roles matching the spec (public/parent/student/teacher/school_admin/district_officer/state_officer/national_admin/researcher/system_admin). Authorization is enforced via Laravel Policies (`app/Policies/ComplaintPolicy.php`, `SchoolPolicy.php`), not just route middleware — e.g. a school_admin route-level check alone wouldn't stop them viewing another school's complaint; the policy checks their actual `school_staff` assignment.
+`spatie/laravel-permission`, 10 roles matching the spec (public/parent/student/teacher/school_admin/district_officer/state_officer/national_admin/researcher/system_admin), and later ones, among them `paper_setter` and `central_vigilance`. Authorization is enforced via Laravel Policies (`app/Policies/ComplaintPolicy.php`, `SchoolPolicy.php`), not just route middleware — e.g. a school_admin route-level check alone wouldn't stop them viewing another school's complaint; the policy checks their actual `school_staff` assignment.
 
 Covered by `tests/Feature/Platform/RbacBoundaryTest.php`: cross-school access, cross-jurisdiction district-officer access, and complaints from users with no real staff/relationship record.
 
@@ -197,7 +221,7 @@ TOTP-based (`pragmarx/google2fa`), available to School Admin and all four govern
 
 - No AI-assisted moderation (real model, not the current rule-based heuristics)
 - No account-level anti-manipulation detection (coordinated multi-account patterns) — only the feedback-timing-spike heuristic above exists
-- Serious child-safety allegations are flagged (`is_child_safety_flag`) and prioritized in the District Officer dashboard, but there's no dedicated escalation workflow beyond that flag yet
+- Serious child-safety allegations are flagged (`is_child_safety_flag`) and prioritized in the District Officer dashboard, and they climb the four levels like any other complaint
 - 2FA is opt-in, not enforced, for the roles that can use it
 
 All of the above are listed in `ROADMAP.md`, not silently skipped. **Do not put real parent/student/complaint data into this test environment** until these are addressed — seed data is 100% synthetic and this should stay that way until a proper security review happens.

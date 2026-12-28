@@ -80,12 +80,13 @@ final class Menu
         $growth = $own ? self::item($little ? 'I am growing' : ($look === Look::TEEN ? 'My growth' : 'Growth'), 'growth.show', [$user->id], 'sprout', ['growth.*']) : null;
         $likes = $own ? self::item($look === Look::TEEN ? 'Career ideas' : 'Things I like', 'career.show', [$user->id], $look === Look::TEEN ? 'route' : 'heart') : null;
         $report = $own ? self::item('Report a problem', 'complaints.create', [], 'flag', ['complaints.*', 'retaliation.*', 'appeals.*']) : null;
+        $rate = self::item('Rate my teachers', 'ratings.index', [], 'star', ['ratings.index', 'teacher-feedback.create', 'feedback.create']);
         $find = self::item('Find a school', 'schools.index', [], 'search', ['schools.*', 'improvement.show']);
 
         [$main, $rest] = match ($look) {
-            Look::LITTLE => [[$home, $help], [$week, $news, $growth, $likes, $record]],
-            Look::EXPLORER => [[$home, $week, $exams, $help], [$growth, $likes, $record, $news, $report]],
-            default => [[$home, $exams, $record, $growth], [$week, $news, $likes, $help, $report]],
+            Look::LITTLE => [[$home, $help], [$week, $news, $rate, $growth, $likes, $record]],
+            Look::EXPLORER => [[$home, $week, $exams, $help], [$record, $rate, $growth, $likes, $news, $report]],
+            default => [[$home, $exams, $record, $growth], [$week, $news, $rate, $likes, $help, $report]],
         };
 
         return [self::keep($main), ['School' => self::keep([...$rest, $find])]];
@@ -104,6 +105,7 @@ final class Menu
             $school ? self::item('Notices', 'school-erp.notices', [$school], 'chat') : self::item('Consent', 'consent.manage', [], 'shield', ['consent.*']),
             self::item('Schools', 'schools.index', [], 'school', ['schools.*', 'improvement.show']),
         ]), ['Your say' => self::keep([
+            self::item('Rate teachers and school', 'ratings.index', [], 'star', ['ratings.index', 'teacher-feedback.create', 'feedback.create']),
             $school ? self::item('Consent', 'consent.manage', [], 'shield', ['consent.*']) : null,
             self::item('Report a problem', 'complaints.create', [], 'flag', ['complaints.*', 'retaliation.*', 'appeals.*']),
             self::item('Online exam results', 'competitive-exams.index', [], 'pencil', ['competitive-exams.*']),
@@ -125,8 +127,10 @@ final class Menu
         ]), ['Teaching' => self::keep([
             $at('Timetable', 'school-erp.timetable', 'calendar'),
             $at('Student leave', 'school-erp.leave', 'pending'),
-            $at('Topics completed', 'school-erp.topics', 'check'),
+            $at('Syllabus', 'school-erp.topics', 'route'),
+            $at('Progress reports', 'school-erp.progress', 'atip', ['school-erp.progress', 'school-erp.student-progress']),
             self::item('Exam reports', 'competitive-exams.index', [], 'book', ['competitive-exams.*']),
+            self::item('What students say', 'ratings.received', [], 'star'),
             self::item('Find a school', 'schools.index', [], 'search', ['schools.*', 'improvement.show']),
         ])]];
     }
@@ -156,10 +160,12 @@ final class Menu
                 $part('Approvals', 'approvals', 'check'),
                 $part('Invite someone', 'invite', 'mail'),
                 $part('Complaints', 'complaints', 'flag'),
+                self::item('What families say', 'ratings.received', [], 'star'),
             ],
             'Teaching' => [
                 $at('Timetable', 'school-erp.timetable', 'calendar'),
-                $at('Topics completed', 'school-erp.topics', 'check'),
+                $at('Syllabus', 'school-erp.topics', 'route'),
+                $at('Progress reports', 'school-erp.progress', 'atip', ['school-erp.progress', 'school-erp.student-progress']),
                 self::item('Competitive exams', 'competitive-exams.index', [], 'book', ['competitive-exams.index', 'competitive-exams.schedule', 'competitive-exams.class', 'competitive-exams.analysis', 'competitive-exams.results', 'competitive-exams.result']),
                 self::item('Online exam results', 'competitive-exams.school', [], 'grid'),
                 $at('Academic records', 'academic-records.index', 'atip'),

@@ -12,7 +12,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 #[Fillable([
     'complaint_number', 'school_id', 'complaint_category_id', 'district_id', 'state_id',
     'anonymous_ref', 'submitted_role', 'subject', 'description', 'severity', 'status',
-    'is_child_safety_flag', 'resolved_at',
+    'is_child_safety_flag', 'resolved_at', 'school_can_see',
 ])]
 class Complaint extends Model
 {
@@ -21,11 +21,16 @@ class Complaint extends Model
      */
     private const NUMBER_ATTEMPTS = 5;
 
+    protected $attributes = ['level' => 1, 'school_can_see' => true];
+
     protected function casts(): array
     {
         return [
             'is_child_safety_flag' => 'boolean',
             'resolved_at' => 'datetime',
+            'level' => 'integer',
+            'level_due_at' => 'datetime',
+            'school_can_see' => 'boolean',
         ];
     }
 
@@ -62,6 +67,12 @@ class Complaint extends Model
     public function statusHistory(): HasMany
     {
         return $this->hasMany(ComplaintStatusHistory::class)->latest('created_at');
+    }
+
+    /** Every authority it has been with, first to last (ComplaintLadder). */
+    public function steps(): HasMany
+    {
+        return $this->hasMany(ComplaintStep::class)->orderBy('id');
     }
 
     public function resolution(): HasOne

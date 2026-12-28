@@ -102,15 +102,15 @@ class SchoolErpOfficeTest extends TestCase
         $student->forceFill(['password_change_required' => false])->save();
         $this->actingAs($student);
 
-        $private = [route('complaints.create'), route('retaliation.create'), route('feedback.create', $this->school), route('facilities.rate', $this->school), route('courses.rate', $this->school),
-            route('teacher-feedback.create', $this->mathsTeacher), route('growth.show', $student), route('career.show', $student), route('life-skills.show', $student), route('health.show', $student),
+        $private = [route('complaints.create'), route('retaliation.create'), route('facilities.rate', $this->school), route('courses.rate', $this->school),
+            route('growth.show', $student), route('career.show', $student), route('life-skills.show', $student), route('health.show', $student),
             route('privacy.requests'), route('onboarding')];
 
         foreach ($private as $url) {
             $this->get($url)->assertRedirect(route('account.own'));
         }
 
-        foreach ([route('school-erp.student', [$this->school, $student]), route('competitive-exams.index'), route('school-erp.notices', $this->school), route('school-erp.timetable', $this->school), route('safeguarding.report', $this->school), route('profile')] as $url) {
+        foreach ([route('school-erp.student', [$this->school, $student]), route('competitive-exams.index'), route('school-erp.notices', $this->school), route('school-erp.timetable', $this->school), route('safeguarding.report', $this->school), route('profile'), route('ratings.index'), route('teacher-feedback.create', $this->mathsTeacher), route('feedback.create', $this->school)] as $url) {
             $this->get($url)->assertOk();
         }
     }

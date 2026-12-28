@@ -50,6 +50,11 @@ final class HubIdentity
         'teacher' => 'teacher',
         'school_admin' => 'school_admin',
         'paper_setter' => 'paper_setter',
+        // The area of the first two is set in Education (admin/officers).
+        'district_officer' => 'district_officer',
+        'state_officer' => 'state_officer',
+        'central_officer' => 'national_admin',
+        'central_vigilance' => 'central_vigilance',
         'admin' => 'system_admin',
     ];
 

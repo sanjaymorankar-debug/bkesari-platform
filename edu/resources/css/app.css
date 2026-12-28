@@ -2299,3 +2299,16 @@
 
     [x-cloak] { display: none !important; }
 }
+
+/* A report on paper: the report, not the menus around it. */
+@media print {
+    nav,
+    footer,
+    [data-noprint],
+    .k-sidenav,
+    .k-bottomnav,
+    [data-bk-menu],
+    #bk-menu {
+        display: none !important;
+    }
+}

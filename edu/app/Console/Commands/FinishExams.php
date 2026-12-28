@@ -17,7 +17,7 @@ class FinishExams extends Command
     public function handle(ExamAttemptService $attempts, ExamReportCardService $reports, ExamClassService $classes): int
     {
         $marked = $attempts->submitExpired();
-        $sent = $reports->sendDue();
+        $sent = $reports->sendDue() + $reports->sendDaily();
 
         $shared = $classes->shareDue();
 

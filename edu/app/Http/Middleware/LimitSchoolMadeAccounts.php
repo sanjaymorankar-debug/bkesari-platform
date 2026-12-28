@@ -11,20 +11,22 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * The school knows the first password and can reset it, so it could sign in
  * as the student. Such an account therefore opens only what the school may
- * see anyway. A private complaint, a rating, a growth or health record needs
+ * see anyway. A private complaint, a growth or health record needs
  * an account the school cannot get into: the student confirms an email of
  * their own, and from then on nobody at the school can reset it.
  *
  * The list says what IS open, so a new page is closed until someone decides.
  * A safeguarding report is open on purpose: anyone may make one, and the
- * account cannot read it back afterwards.
+ * account cannot read it back afterwards. So are ratings of teachers and the
+ * school (owner's decision, 28 Dec 2026: every student rates). They carry no
+ * name and the account cannot read them back either.
  */
 class LimitSchoolMadeAccounts
 {
     private const OPEN = [
         'home', 'schools.index', 'schools.show', 'schools.register', 'improvement.show', 'benchmarks.index', 'shell.me', 'invitations.show',
         'dashboard', 'dashboard.student', 'school-erp.*', 'competitive-exams.*', 'notifications.index', 'profile',
-        'help', 'safeguarding.report', 'account.*', 'logout', 'password.confirm', 'verification.*', 'verify',
+        'help', 'safeguarding.report', 'account.*', 'ratings.index', 'teacher-feedback.create', 'feedback.create', 'logout', 'password.confirm', 'verification.*', 'verify',
     ];
 
     public function handle(Request $request, Closure $next): Response

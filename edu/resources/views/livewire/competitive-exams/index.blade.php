@@ -128,7 +128,7 @@ new #[Layout('layouts.app')] class extends Component
         @if ($teaches)
             <nav aria-label="Results" class="bg-white rounded-lg shadow p-6 flex flex-wrap gap-3">
                 <a href="{{ route('competitive-exams.analysis') }}" wire:navigate class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Topics and classes</a>
-                @foreach ($topicSchools as $s) <a href="{{ route('school-erp.topics', $s) }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Topics completed{{ $topicSchools->count() > 1 ? ', '.$s->name : '' }}</a> @endforeach
+                @foreach ($topicSchools as $s) <a href="{{ route('school-erp.topics', $s) }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Syllabus{{ $topicSchools->count() > 1 ? ', '.$s->name : '' }}</a> @endforeach
                 @if ($manages) <a href="{{ route('competitive-exams.school') }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Results for the whole school</a> @endif
             </nav>
         @endif
@@ -180,7 +180,7 @@ new #[Layout('layouts.app')] class extends Component
             <div class="bg-white rounded-lg shadow p-6">
                 <h3 class="font-semibold text-gray-900 mb-1">Your children's report cards</h3>
                 <p class="text-sm text-gray-600 mb-4">
-                    @if ($getsEmail) Each report card is also emailed to you after your child submits a paper.
+                    @if ($getsEmail) Each report card is also emailed to you: a full paper as soon as it is submitted, and the day’s chapter papers together in the evening.
                     @else To get report cards by email, <a href="{{ route('verification.notice') }}" wire:navigate class="text-indigo-600 hover:underline">confirm your email address</a>. @endif
                 </p>
                 @forelse ($childAttempts->groupBy('student_user_id') as $reports)
@@ -229,7 +229,7 @@ new #[Layout('layouts.app')] class extends Component
 
         @if ($isSetter)
             <nav aria-label="Paper setting" class="bg-white rounded-lg shadow p-6">
-                <a href="{{ route('competitive-exams.topics') }}" wire:navigate class="inline-block px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Topics and short papers</a>
+                <a href="{{ route('competitive-exams.topics') }}" wire:navigate class="inline-block px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Syllabus and short papers</a>
             </nav>
             <div class="bg-white rounded-lg shadow p-6">
                 <h3 class="font-semibold text-gray-900 mb-4">Full papers</h3>

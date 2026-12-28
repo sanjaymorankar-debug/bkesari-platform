@@ -74,6 +74,13 @@ class UserSeeder extends Seeder
         ]);
         $careerMentor->assignRole('career_mentor');
 
+        $vigilance = User::factory()->create([
+            'name' => 'Central Vigilance Team (Demo)',
+            'email' => 'vigilance@test.agtci.com',
+            'password' => Hash::make(self::DEMO_PASSWORD),
+        ]);
+        $vigilance->assignRole('central_vigilance');
+
         $paperSetter = User::factory()->create([
             'name' => 'Paper Setting Team (Demo)',
             'email' => 'papers@test.agtci.com',

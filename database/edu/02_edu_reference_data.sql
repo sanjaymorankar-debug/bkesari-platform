@@ -87,7 +87,8 @@ INSERT INTO "roles" ("id", "name", "guard_name", "created_at", "updated_at") VAL
 (13, 'researcher', 'web', '2026-09-28 09:52:24', '2026-09-28 09:52:24'),
 (14, 'data_protection_officer', 'web', '2026-09-28 09:52:24', '2026-09-28 09:52:24'),
 (15, 'system_admin', 'web', '2026-09-28 09:52:24', '2026-09-28 09:52:24'),
-(16, 'paper_setter', 'web', '2026-12-28 09:52:24', '2026-12-28 09:52:24')
+(16, 'paper_setter', 'web', '2026-12-28 09:52:24', '2026-12-28 09:52:24'),
+(17, 'central_vigilance', 'web', '2026-12-28 09:52:24', '2026-12-28 09:52:24')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO "school_rating_components" ("id", "key", "label", "weight", "is_active", "created_at", "updated_at") VALUES

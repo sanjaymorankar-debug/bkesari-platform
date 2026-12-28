@@ -237,7 +237,7 @@ new #[Layout('layouts.app')] class extends Component
         $school = \App\Models\School::whereIn('id', $schoolIds)->with('latestQualityScore')->first();
 
         $complaints = $school
-            ? $school->complaints()->with('category:id,name')->latest()->limit(20)->get()
+            ? $school->complaints()->where('school_can_see', true)->with('category:id,name')->latest()->limit(20)->get()
             : collect();
 
         $stats = [

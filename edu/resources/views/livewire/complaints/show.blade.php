@@ -6,6 +6,7 @@ use App\Models\Complaint;
 use App\Models\SchoolStaff;
 use App\Models\User;
 use App\Notifications\ComplaintStatusChanged;
+use App\Services\ComplaintLadder;
 use App\Services\IdentityResolutionService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -21,6 +22,10 @@ new #[Layout('layouts.app')] class extends Component
     public ?string $revealedName = null;
     public ?string $revealedEmail = null;
 
+    public string $officerAction = '';
+
+    public string $reviewNote = '';
+
     public function mount(Complaint $complaint): void
     {
         Gate::authorize('view', $complaint);
@@ -34,7 +39,7 @@ new #[Layout('layouts.app')] class extends Component
      */
     public function revealIdentity(): void
     {
-        Gate::authorize('review', $this->complaint);
+        Gate::authorize('revealIdentity', $this->complaint);
 
         $this->validate(['identityReason' => ['required', 'string', 'min:10', 'max:500']], [
             'identityReason.required' => 'You must state a reason before identity can be revealed.',
@@ -46,6 +51,9 @@ new #[Layout('layouts.app')] class extends Component
             'complaint-identity-reveal',
             $this->identityReason
         );
+
+        // The vigilance team hears of every reveal, though not of the name.
+        app(ComplaintLadder::class)->tellVigilance($this->complaint, "An officer asked who wrote complaint {$this->complaint->complaint_number}. Reason: {$this->identityReason}");
 
         $this->revealedName = $user?->name ?? 'Unknown';
         $this->revealedEmail = $user?->email;
@@ -145,6 +153,10 @@ new #[Layout('layouts.app')] class extends Component
         // would drop it anyway — passing null says so at the call site too.
         $this->complaint->recordStatusChange($newStatus, null, 'Submitter confirmed: '.$this->confirmChoice);
 
+        if ($newStatus === 'escalated') {
+            app(ComplaintLadder::class)->moveUp($this->complaint, 'submitter');
+        }
+
         // The submitter, not a member of staff — so no user_id and no IP go
         // into the trail (AuditLog::recordAnonymous). Logging who confirmed
         // which complaint would undo the anonymisation the complaint itself
@@ -159,13 +171,49 @@ new #[Layout('layouts.app')] class extends Component
         $this->notifySchoolStaff('Complaint '.$this->complaint->complaint_number.' was marked "'.$newStatus.'" by the submitter.');
     }
 
+    public function act(bool $finished): void
+    {
+        $v = $this->validate(['officerAction' => ['required', 'string', 'min:10', 'max:3000']], [], ['officerAction' => 'action']);
+        app(ComplaintLadder::class)->act(Auth::user(), $this->complaint, trim($v['officerAction']), $finished);
+        $this->reset('officerAction');
+        $this->reload();
+    }
+
+    public function askSchool(): void
+    {
+        app(ComplaintLadder::class)->askSchool(Auth::user(), $this->complaint);
+        $this->reload();
+    }
+
+    public function review(int $stepId, bool $enough): void
+    {
+        $v = $this->validate(['reviewNote' => [$enough ? 'nullable' : 'required', 'string', 'max:1000']], ['reviewNote.required' => 'Say what is missing.']);
+        app(ComplaintLadder::class)->review(Auth::user(), $this->complaint->steps()->findOrFail($stepId), $enough, trim((string) $v['reviewNote']));
+        $this->reset('reviewNote');
+        $this->reload();
+    }
+
+    private function reload(): void
+    {
+        $this->complaint->refresh()->load(['school', 'category', 'evidence', 'responses.responder', 'statusHistory', 'resolution']);
+    }
+
     public function with(): array
     {
+        $ladder = app(ComplaintLadder::class);
+        $steps = $this->complaint->steps()->get();
+
         return [
+            'steps' => $steps,
+            'mine' => $this->complaint->isSubmitter(Auth::id()),
+            'canAct' => $ladder->canAct(Auth::user(), $this->complaint),
+            'canReview' => $ladder->canReview(Auth::user(), $this->complaint),
+            // The last thing an officer below did that nobody has read yet.
+            'toReview' => $steps->filter(fn ($s): bool => $s->level < ComplaintLadder::TOP && $s->officers > 0 && $s->review === null && ($s->acted_at !== null || $s->left_at === null))->last(),
             'canRespond' => Gate::allows('respond', $this->complaint),
             'canConfirm' => Gate::allows('confirmResolution', $this->complaint)
                 && in_array($this->complaint->status, ['action_taken', 'school_responded'], true),
-            'canRevealIdentity' => Gate::allows('review', $this->complaint) && Auth::user()->can('access-protected-identity'),
+            'canRevealIdentity' => Gate::allows('revealIdentity', $this->complaint),
         ];
     }
 }; ?>
@@ -185,7 +233,7 @@ new #[Layout('layouts.app')] class extends Component
                 <span class="text-xs font-medium px-2 py-1 rounded bg-indigo-50 text-indigo-700">{{ str_replace('_', ' ', $complaint->status) }}</span>
             </div>
             <p class="text-gray-700 text-sm mt-4 whitespace-pre-line">{{ $complaint->description }}</p>
-            <p class="text-xs text-gray-400 mt-4">Submitted as {{ $complaint->anonymous_ref }} ({{ $complaint->submitted_role }}) &middot; Severity: {{ $complaint->severity }}</p>
+            <p class="text-xs text-gray-400 mt-4">From an anonymous verified {{ $complaint->submitted_role }} &middot; Severity: {{ $complaint->severity }}</p>
 
             @if ($complaint->evidence->isNotEmpty())
                 <div class="mt-4">
@@ -197,11 +245,67 @@ new #[Layout('layouts.app')] class extends Component
             @endif
         </div>
 
+        <section class="bg-white rounded-lg shadow p-6" aria-labelledby="route-title">
+            <h3 id="route-title" class="font-semibold text-gray-900 mb-1">Where it is</h3>
+            <p class="text-sm text-gray-600 mb-4">{{ $complaint->school_can_see ? 'The school can see this complaint too.' : 'The school has not been shown this complaint.' }}</p>
+            <ol class="space-y-4">
+                @foreach (ComplaintLadder::LEVELS as $n => $level)
+                    @php $turns = $steps->where('level', $n); $current = $complaint->level === $n && ! in_array($complaint->status, ComplaintLadder::DONE, true); @endphp
+                    <li class="flex gap-3 text-sm" @if ($current) aria-current="step" @endif>
+                        <span class="flex-none w-7 h-7 rounded-full flex items-center justify-center font-semibold {{ $current ? 'bg-indigo-600 text-white' : ($turns->isNotEmpty() ? 'bg-indigo-50 text-indigo-700' : 'bg-gray-100 text-gray-600') }}" aria-hidden="true">{{ $n }}</span>
+                        <div class="flex-1 space-y-1">
+                            <p class="font-medium text-gray-900">{{ $level['name'] }} <span class="font-normal text-gray-600">({{ $level['of'] }})</span></p>
+                            @forelse ($turns as $s)
+                                @if ($s->left_because === 'nobody') <p class="text-gray-600">Nobody was appointed on {{ $s->reached_at->timezone('Asia/Kolkata')->format('j M Y') }}.</p>
+                                @else
+                                    <p class="text-gray-600">Received {{ $s->reached_at->timezone('Asia/Kolkata')->format('j M Y') }}, last date {{ $s->due_at->timezone('Asia/Kolkata')->format('j M Y') }}.{{ $s->officers === 0 ? ' No officer is appointed yet.' : '' }}</p>
+                                    @if ($s->acted_at) <p class="text-gray-700">{{ $s->acted_at->timezone('Asia/Kolkata')->format('j M Y') }}: {{ $s->action }}</p> @elseif ($s->left_at) <p class="text-gray-700">Did not write what was done.</p> @endif
+                                    @if ($s->review) <p class="text-gray-700">Vigilance review: {{ $s->review === 'enough' ? 'enough was done' : 'not enough was done' }}.{{ $s->review_note ? ' '.$s->review_note : '' }}</p> @endif
+                                    @if ($s->left_because) <p class="text-gray-600">Moved on {{ $s->left_at->timezone('Asia/Kolkata')->format('j M Y') }}: {{ ['time' => 'the last date passed', 'submitter' => 'the person who complained said it is not solved', 'vigilance' => 'the vigilance team was not satisfied'][$s->left_because] }}.</p> @endif
+                                @endif
+                            @empty
+                                <p class="text-gray-600">{{ $n === ComplaintLadder::TOP ? 'Has a copy and reviews what each officer does.' : 'Not reached.' }}</p>
+                            @endforelse
+                        </div>
+                    </li>
+                @endforeach
+            </ol>
+        </section>
+
+        @if ($canAct)
+            <form wire:submit="act(true)" class="bg-white rounded-lg shadow p-6 space-y-3">
+                <h3 class="font-semibold text-gray-900">Your action as {{ ComplaintLadder::name($complaint->level) }}</h3>
+                <p class="text-sm text-gray-600">Finish by {{ $complaint->level_due_at?->timezone('Asia/Kolkata')->format('j M Y') }}. After that it goes to the next authority. The person who complained and the vigilance team read what you write.</p>
+                <label for="officerAction" class="block text-sm font-medium text-gray-700">What you did, or are doing</label>
+                <textarea wire:model="officerAction" id="officerAction" rows="4" maxlength="3000" class="border-gray-300 rounded-md shadow-sm w-full"></textarea>
+                <x-input-error :messages="$errors->get('officerAction')" />
+                <div class="flex flex-wrap gap-3">
+                    <x-primary-button>Action is taken</x-primary-button>
+                    <x-secondary-button type="button" wire:click="act(false)">Still working on it</x-secondary-button>
+                    @unless ($complaint->school_can_see) <x-secondary-button type="button" wire:click="askSchool" wire:confirm="Show this complaint to the school and ask for its answer? The school does not see who wrote it.">Ask the school to answer</x-secondary-button> @endunless
+                </div>
+            </form>
+        @endif
+
+        @if ($canReview && $toReview)
+            <div class="bg-white rounded-lg shadow p-6 space-y-3">
+                <h3 class="font-semibold text-gray-900">Vigilance review: {{ ComplaintLadder::name($toReview->level) }}</h3>
+                <p class="text-sm text-gray-700">{{ $toReview->acted_at ? $toReview->action : 'Nothing written yet.' }}</p>
+                <label for="reviewNote" class="block text-sm font-medium text-gray-700">Your note</label>
+                <textarea wire:model="reviewNote" id="reviewNote" rows="2" maxlength="1000" class="border-gray-300 rounded-md shadow-sm w-full"></textarea>
+                <x-input-error :messages="$errors->get('reviewNote')" />
+                <div class="flex flex-wrap gap-3">
+                    @if ($toReview->acted_at) <x-secondary-button type="button" wire:click="review({{ $toReview->id }}, true)">Enough was done</x-secondary-button> @endif
+                    <x-primary-button type="button" wire:click="review({{ $toReview->id }}, false)">{{ $toReview->left_at ? 'Not enough was done' : 'Not enough: send it to the next authority' }}</x-primary-button>
+                </div>
+            </div>
+        @endif
+
         <div class="bg-white rounded-lg shadow p-6">
             <h3 class="font-semibold text-gray-900 mb-3">Responses</h3>
             @forelse ($complaint->responses as $response)
                 <div class="border-b last:border-0 py-3">
-                    <p class="text-xs text-gray-400 uppercase">{{ $response->responder_type }} &middot; {{ $response->created_at->diffForHumans() }}</p>
+                    <p class="text-xs text-gray-400 uppercase">{{ $response->responder_type === 'school' ? 'The school' : collect(ComplaintLadder::LEVELS)->firstWhere('type', $response->responder_type)['name'] }} &middot; {{ $response->created_at->diffForHumans() }}</p>
                     <p class="text-sm text-gray-700 mt-1">{{ $response->message }}</p>
                 </div>
             @empty
@@ -225,7 +329,7 @@ new #[Layout('layouts.app')] class extends Component
             <div class="bg-white rounded-lg shadow p-6">
                 <h3 class="font-semibold text-gray-900 mb-2">Was your issue actually resolved?</h3>
                 @if ($complaint->resolution)
-                    <p class="text-sm text-gray-600 mb-3">School's summary: {{ $complaint->resolution->resolution_summary }}</p>
+                    <p class="text-sm text-gray-600 mb-3">What was done: {{ $complaint->resolution->resolution_summary }}</p>
                 @endif
                 <div class="flex gap-3">
                     <label class="flex items-center gap-2 text-sm"><input type="radio" wire:model="confirmChoice" value="yes"> Yes</label>
@@ -241,7 +345,7 @@ new #[Layout('layouts.app')] class extends Component
             <div class="bg-white rounded-lg shadow p-6 border border-red-100">
                 <h3 class="font-semibold text-gray-900 mb-1">Reveal Submitter Identity</h3>
                 <p class="text-xs text-gray-500 mb-3">
-                    Exceptional access only. A reason is required and every reveal is permanently logged with your
+                    Only for a complaint about a child's safety, when the law needs the family to be reached. The vigilance team is told. A reason is required and every reveal is permanently logged with your
                     name, the time, and this reason (spec section I).
                 </p>
 

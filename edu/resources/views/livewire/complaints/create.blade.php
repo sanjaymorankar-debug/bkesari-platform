@@ -8,6 +8,8 @@ use App\Models\ParentSchoolRelationship;
 use App\Models\School;
 use App\Models\StudentSchoolRelationship;
 use App\Services\AIAssistService;
+use App\Services\ComplaintLadder;
+use App\Support\PersonalDetails;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -25,6 +27,7 @@ new #[Layout('layouts.app')] class extends Component
     public string $description = '';
     public string $severity = 'medium';
     public $evidenceFile = null;
+    public bool $tellSchool = false;
 
     public ?int $suggestedCategoryId = null;
     public ?string $suggestedCategoryName = null;
@@ -117,8 +120,9 @@ new #[Layout('layouts.app')] class extends Component
             'state_id' => $school->state_id,
             'anonymous_ref' => $anonymousRef,
             'submitted_role' => $role,
-            'subject' => $validated['subject'],
-            'description' => $validated['description'],
+            'subject' => mb_substr(PersonalDetails::removeFrom($validated['subject'], Auth::user()), 0, 255),
+            'description' => PersonalDetails::removeFrom($validated['description'], Auth::user()),
+            'school_can_see' => $this->tellSchool,
             'severity' => $validated['severity'],
             'status' => 'submitted',
             'is_child_safety_flag' => $category->is_child_safety,
@@ -145,13 +149,16 @@ new #[Layout('layouts.app')] class extends Component
             ComplaintEvidence::create([
                 'complaint_id' => $complaint->id,
                 'uploaded_by' => 'submitter',
-                'original_filename' => $this->evidenceFile->getClientOriginalName(),
+                'original_filename' => 'evidence.'.$this->evidenceFile->extension(), // a file is often named after a person
                 'stored_filename' => $storedPath,
                 'mime_type' => $this->evidenceFile->getMimeType(),
                 'size_bytes' => $this->evidenceFile->getSize(),
                 'disk' => 'local',
             ]);
         }
+
+        // After the evidence is stored: the officer is told of a complete complaint.
+        app(ComplaintLadder::class)->start($complaint);
 
         $this->redirect(route('complaints.show', $complaint), navigate: true);
     }
@@ -179,10 +186,14 @@ new #[Layout('layouts.app')] class extends Component
     <div class="py-8 max-w-2xl mx-auto sm:px-6 lg:px-8">
         <div class="bg-white rounded-lg shadow p-6">
             <p class="text-sm text-gray-500 mb-6">
-                Your report goes to the school and, if needed, government officers as
-                <strong>Anonymous Verified {{ ucfirst(Auth::user()->hasRole('student') ? 'Student' : 'Parent') }}</strong> —
-                your name, phone and email are never shown to the school.
+                Your complaint goes straight to the government officer for the school's district, with a copy to the central
+                vigilance team. They see it as from an <strong>Anonymous Verified {{ ucfirst(Auth::user()->hasRole('student') ? 'Student' : 'Parent') }}</strong>:
+                your name, phone and email are not shown to them or to the school.
             </p>
+            <ol class="text-sm text-gray-700 mb-6 space-y-1 list-decimal pl-5">
+                @foreach (ComplaintLadder::LEVELS as $level) <li>{{ $level['name'] }} ({{ $level['of'] }})</li> @endforeach
+            </ol>
+            <p class="text-sm text-gray-500 mb-6">Each one has a last date. If it is not solved by then, or you say it is not, it goes to the next.</p>
 
             <form wire:submit="submit" class="space-y-4">
                 <div>
@@ -246,7 +257,8 @@ new #[Layout('layouts.app')] class extends Component
 
                 <div>
                     <x-input-label for="description" value="Description" />
-                    <textarea wire:model.blur="description" id="description" rows="5" class="border-gray-300 rounded-md shadow-sm mt-1 w-full"></textarea>
+                    <p id="description-hint" class="text-sm text-gray-500">Do not write your name or your child's name. We take out the names and numbers we recognise, but not every clue to who you are.</p>
+                    <textarea wire:model.blur="description" id="description" aria-describedby="description-hint" rows="5" class="border-gray-300 rounded-md shadow-sm mt-1 w-full"></textarea>
                     <x-input-error :messages="$errors->get('description')" class="mt-2" />
                     @if ($possibleDuplicateId)
                         <p class="text-xs text-yellow-700 bg-yellow-50 rounded p-2 mt-2">
@@ -273,6 +285,8 @@ new #[Layout('layouts.app')] class extends Component
                     <div wire:loading wire:target="evidenceFile" class="text-xs text-gray-400 mt-1">Uploading...</div>
                     <x-input-error :messages="$errors->get('evidenceFile')" class="mt-2" />
                 </div>
+
+                <label class="flex items-start gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="tellSchool" class="mt-1 rounded border-gray-300"> <span>Let the school see this complaint too. The school does not see who wrote it. If you leave this empty, the school sees it only if an officer asks for its answer.</span></label>
 
                 <x-primary-button>Submit Complaint</x-primary-button>
             </form>

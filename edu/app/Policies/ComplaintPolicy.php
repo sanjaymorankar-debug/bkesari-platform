@@ -20,7 +20,12 @@ class ComplaintPolicy
         }
 
         if ($user->hasRole('school_admin')) {
-            return $user->schoolStaffAssignments()->where('school_id', $complaint->school_id)->exists();
+            return $complaint->school_can_see && $user->schoolStaffAssignments()->where('school_id', $complaint->school_id)->exists();
+        }
+
+        // The vigilance team watches every case (ComplaintLadder).
+        if ($user->hasRole('central_vigilance')) {
+            return true;
         }
 
         if ($user->hasRole('district_officer')) {
@@ -54,7 +59,7 @@ class ComplaintPolicy
             return false;
         }
 
-        if ($this->ownsComplaint($user, $complaint)) {
+        if ($this->ownsComplaint($user, $complaint) || ! $complaint->school_can_see) {
             return false;
         }
 
@@ -85,6 +90,17 @@ class ComplaintPolicy
         }
 
         return $user->hasAnyRole(['national_admin', 'system_admin']);
+    }
+
+    /**
+     * Who complained stays private from every authority (owner's decision, 28
+     * Dec 2026). The one exception is a complaint about a child's safety, where
+     * the law can require reaching the family; it still needs a reason, is
+     * logged, and the vigilance team is told.
+     */
+    public function revealIdentity(User $user, Complaint $complaint): bool
+    {
+        return $complaint->is_child_safety_flag && $user->can('access-protected-identity') && $this->review($user, $complaint);
     }
 
     public function confirmResolution(User $user, Complaint $complaint): bool

@@ -6,13 +6,14 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['teacher_user_id', 'school_id', 'anonymous_ref', 'rater_role', 'dimension_scores', 'overall_comment', 'submitted_at'])]
+#[Fillable(['teacher_user_id', 'school_id', 'anonymous_ref', 'rater_role', 'dimension_scores', 'feeling', 'ticked', 'overall_comment', 'submitted_at'])]
 class TeacherFeedback extends Model
 {
     protected function casts(): array
     {
         return [
             'dimension_scores' => 'array',
+            'ticked' => 'array',
             'submitted_at' => 'datetime',
         ];
     }

@@ -60,9 +60,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('onboarding', 'onboarding.index')->name('onboarding')->middleware('role:parent|student|teacher');
 
     Volt::route('complaints/create', 'complaints.create')->name('complaints.create')->middleware('role:parent|student');
+    Volt::route('complaints/queue', 'complaints.queue')->name('complaints.queue');
     Volt::route('complaints/{complaint}', 'complaints.show')->name('complaints.show');
     Volt::route('feedback/create/{school}', 'feedback.create')->name('feedback.create')->middleware('role:parent|student');
 
+    Volt::route('ratings', 'ratings.index')->name('ratings.index')->middleware('role:parent|student');
+    Volt::route('ratings/received', 'ratings.received')->name('ratings.received')->middleware('role:teacher|school_admin');
     Volt::route('teachers/{teacher}/feedback', 'teacher-feedback.create')->name('teacher-feedback.create')->middleware('role:parent|student');
 
     Volt::route('retaliation/report', 'retaliation.create')->name('retaliation.create')->middleware('role:parent|student');
@@ -90,6 +93,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('schools/{school}/attendance', 'school-erp.attendance')->name('school-erp.attendance');
     Volt::route('schools/{school}/leave', 'school-erp.leave')->name('school-erp.leave');
     Volt::route('schools/{school}/students/{student}', 'school-erp.student')->name('school-erp.student');
+    Volt::route('schools/{school}/progress', 'school-erp.progress')->name('school-erp.progress');
+    Volt::route('schools/{school}/students/{student}/progress', 'school-erp.student-progress')->name('school-erp.student-progress');
     Volt::route('schools/{school}/topics', 'school-erp.topics')->name('school-erp.topics');
     Volt::route('schools/{school}/school-exams', 'school-erp.exams')->name('school-erp.exams');
     Volt::route('school-exams/{exam}', 'school-erp.exam')->name('school-erp.exam');
@@ -168,6 +173,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('role:school_admin|district_officer|state_officer|national_admin|system_admin');
 
     Route::middleware('role:system_admin')->prefix('admin')->name('admin.')->group(function () {
+        Volt::route('officers', 'admin.officers')->name('officers');
         Volt::route('rating-weights', 'admin.rating-weights')->name('rating-weights');
         Volt::route('categories', 'admin.categories')->name('categories');
         Volt::route('audit-log', 'admin.audit-log')->name('audit-log');

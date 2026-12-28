@@ -22,6 +22,7 @@ class ComplaintStatusChanged extends Notification
             'complaint_number' => $this->complaint->complaint_number,
             'status' => $this->complaint->status,
             'message' => $this->message,
+            'url' => route('complaints.show', $this->complaint),
         ];
     }
 }

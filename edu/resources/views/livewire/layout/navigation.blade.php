@@ -2,6 +2,7 @@
 
 use App\Livewire\Actions\Logout;
 use App\Support\Menu;
+use App\Services\ComplaintLadder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Volt\Component;
@@ -72,6 +73,12 @@ new class extends Component
         if (Gate::allows('handle-safeguarding-cases')) {
             $extra[] = $item('safeguarding', __('Safeguarding'), route('safeguarding.queue'), request()->routeIs('safeguarding.queue', 'safeguarding.show'), 'shield');
         }
+        if ($user->hasAnyRole(array_column(ComplaintLadder::LEVELS, 'role'))) {
+            $extra[] = $item('complaints', __('Complaints'), route('complaints.queue'), request()->routeIs('complaints.*'), 'flag');
+        }
+        if ($user->hasRole('system_admin')) {
+            $extra[] = $item('officers', __('Complaint officers'), route('admin.officers'), request()->routeIs('admin.officers'), 'user');
+        }
         if ($user->hasRole('counsellor')) {
             $extra[] = $item('counselling', __('Counselling'), route('counselling.portal'), request()->routeIs('counselling.*'), 'chat');
         }
@@ -87,6 +94,7 @@ new class extends Component
         // and the profile (which also holds sign-out).
         $second = match (true) {
             $user->hasAnyRole(['district_officer', 'state_officer', 'national_admin']) => collect($extra)->firstWhere('key', 'verification'),
+            $user->hasRole('central_vigilance') => collect($extra)->firstWhere('key', 'complaints'),
             $user->hasRole('paper_setter') => collect($extra)->firstWhere('key', 'papers'),
             default => $schools,
         };
