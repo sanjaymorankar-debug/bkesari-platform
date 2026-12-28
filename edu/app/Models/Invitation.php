@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
-#[Fillable(['school_id', 'invited_by_user_id', 'email', 'role', 'student_name', 'token', 'status', 'accepted_by_user_id', 'accepted_at'])]
+#[Fillable(['school_id', 'invited_by_user_id', 'email', 'role', 'student_name', 'student_user_id', 'token', 'status', 'accepted_by_user_id', 'accepted_at'])]
 class Invitation extends Model
 {
     protected function casts(): array

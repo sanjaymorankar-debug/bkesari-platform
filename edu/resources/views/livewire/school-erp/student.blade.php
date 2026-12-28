@@ -1,12 +1,19 @@
 <?php
 
+use App\Livewire\Concerns\ClearsOldErrors;
+use App\Livewire\Concerns\SendsMailSafely;
+use App\Mail\SchoolInvitationMail;
 use App\Models\AttendanceMark;
+use App\Models\ParentSchoolRelationship;
 use App\Models\School;
 use App\Models\StudentLeaveRequest;
+use App\Models\StudentSchoolRelationship;
 use App\Models\User;
+use App\Rules\NotReservedEmail;
 use App\Services\AttendanceService;
 use App\Services\SchoolErpAccess;
 use App\Services\SchoolExamService;
+use App\Services\StudentAccountService;
 use App\Services\StudentLeaveService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -18,7 +25,7 @@ use Livewire\WithPagination;
 /** One child at one school: class, attendance, leave and report cards. */
 new #[Layout('layouts.app')] class extends Component
 {
-    use WithPagination;
+    use ClearsOldErrors, SendsMailSafely, WithPagination;
 
     #[Locked]
     public School $school;
@@ -31,6 +38,13 @@ new #[Layout('layouts.app')] class extends Component
     public string $leaveTo = '';
 
     public string $leaveReason = '';
+
+    public string $guardianEmail = '';
+
+    #[Locked]
+    public string $guardianLink = '';
+
+    protected array $slips = [];
 
     public string $flash = '';
 
@@ -57,6 +71,21 @@ new #[Layout('layouts.app')] class extends Component
         $this->flash = 'Leave request sent.';
     }
 
+    public function giveSignIn(StudentAccountService $accounts): void
+    {
+        $this->slips = [$accounts->giveSignIn(Auth::user(), $this->student)];
+    }
+
+    public function inviteGuardian(StudentAccountService $accounts): void
+    {
+        $v = $this->validate(['guardianEmail' => ['required', 'email', 'max:255', new NotReservedEmail]], [], ['guardianEmail' => 'email']);
+        $invitation = $accounts->inviteGuardian(Auth::user(), $this->student->id, $this->school->id, mb_strtolower($v['guardianEmail']));
+        $this->guardianLink = route('invitations.show', $invitation->token);
+        $this->tryMail($invitation->email, fn () => new SchoolInvitationMail($invitation->load('school'), $this->guardianLink));
+        $this->reset('guardianEmail');
+        $this->flash = 'Invitation made.';
+    }
+
     public function cancelLeave(int $id, StudentLeaveService $service): void
     {
         $service->cancel(Auth::user(), StudentLeaveRequest::where('school_id', $this->school->id)->where('student_user_id', $this->student->id)->findOrFail($id));
@@ -72,7 +101,15 @@ new #[Layout('layouts.app')] class extends Component
         $family = $this->student->id === Auth::id() || $access->isGuardianAt(Auth::user(), $this->student->id, $this->school->id);
         $seesLeave = $family || $access->manages(Auth::user(), $this->school->id) || ($class && $access->leads(Auth::user(), $class));
 
+        $manages = $access->manages(Auth::user(), $this->school->id);
+        $accounts = app(StudentAccountService::class);
+
         return [
+            'manages' => $manages,
+            'slips' => $this->slips,
+            'admissionNo' => StudentSchoolRelationship::where('school_id', $this->school->id)->where('user_id', $this->student->id)->value('admission_no'),
+            'canGiveSignIn' => $manages && $accounts->canGiveSignIn(Auth::user(), $this->student->refresh()),
+            'guardians' => $manages ? ParentSchoolRelationship::where('school_id', $this->school->id)->where('student_user_id', $this->student->id)->where('status', 'verified')->with('user:id,name')->get() : collect(),
             'schoolClass' => $class,
             'summary' => $attendance->summary($this->student->id, $this->school->id),
             'days' => $attendance->marksOf($this->student->id, $this->school->id)->paginate(31),
@@ -95,7 +132,8 @@ new #[Layout('layouts.app')] class extends Component
         <x-input-error :messages="$errors->get('leave')" />
 
         <div class="bg-white rounded-lg shadow p-6">
-            <p class="text-sm text-gray-600">{{ $school->name }}. {{ $schoolClass ? 'Class '.$schoolClass->label() : 'Not in a class now' }}.</p>
+            <p class="text-sm text-gray-600">{{ $school->name }}. {{ $schoolClass ? 'Class '.$schoolClass->label() : 'Not in a class now' }}.@if ($admissionNo) Admission number {{ $admissionNo }}.@endif</p>
+            @if ($schoolClass) <p class="text-sm mt-2"><a href="{{ route('school-erp.timetable', ['school' => $school, 'class' => $schoolClass->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Timetable</a> · <a href="{{ route('school-erp.notices', $school) }}" wire:navigate class="text-indigo-600 hover:underline">Notices</a></p> @endif
             <h3 class="font-semibold text-gray-900 mt-4 mb-1">Attendance this year</h3>
             @if ($summary['percent'] === null)
                 <p class="text-sm text-gray-600">No attendance taken yet.</p>
@@ -104,6 +142,28 @@ new #[Layout('layouts.app')] class extends Component
                 <p class="text-sm text-gray-600">Attended {{ $summary['attended'] }} of {{ $summary['total'] }} days. At least {{ $school->min_attendance }}% is needed.@if ($summary['percent'] < $school->min_attendance) <strong class="text-red-600">This is below it.</strong>@endif</p>
             @endif
         </div>
+
+        <x-erp-slips :slips="$slips" />
+
+        @if ($manages)
+            <div class="bg-white rounded-lg shadow p-6 space-y-4">
+                <h3 class="font-semibold text-gray-900">Sign-in and family</h3>
+                @if ($canGiveSignIn)
+                    <p class="text-sm text-gray-600">The school made this sign-in. A new password replaces the old one and signs the student out everywhere.</p>
+                    <x-erp-button type="button" quiet wire:click="giveSignIn" wire:confirm="Make a new one-time password for {{ $student->name }}?">Make a new sign-in</x-erp-button>
+                @else
+                    <p class="text-sm text-gray-600">This account belongs to the student. The school cannot reset its password.</p>
+                @endif
+                <p class="text-sm text-gray-700">Parents and guardians: {{ $guardians->isEmpty() ? 'none linked yet' : $guardians->map(fn ($g) => $g->user->name)->join(', ') }}.</p>
+                @if ($guardianLink !== '')
+                    <p class="text-sm text-gray-700">If the email does not arrive, give them this link: <span class="font-mono break-all">{{ $guardianLink }}</span></p>
+                @endif
+                <form wire:submit="inviteGuardian" class="grid sm:grid-cols-3 gap-4 items-end">
+                    <x-erp-field label="Invite a parent or guardian by email" name="guardianEmail" type="email" />
+                    <x-erp-button>Send invitation</x-erp-button>
+                </form>
+            </div>
+        @endif
 
         <div class="bg-white rounded-lg shadow p-6">
             <h3 class="font-semibold text-gray-900 mb-4">Report cards</h3>

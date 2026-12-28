@@ -13,6 +13,9 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 4. **Officers and system admins see no child's record** here. `SchoolErpAccess` has no branch for them.
 5. **No Aadhaar number is stored.** Only that a document was checked, by whom and when.
 6. **No ranks.**
+7. **A school cannot get into a student's private pages.** The original let the office reset any student's
+   password. Here an account the school made opens school pages only, until the student confirms their own email
+   (`LimitSchoolMadeAccounts`). Without this a school could sign in as a student and read their complaints.
 
 ## Which version wins
 
@@ -34,7 +37,8 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 | Release | Contents | State |
 |---|---|---|
 | 1 | Years, classes, enrolment, teachers, working days, holidays, attendance, student leave, school exams with report cards | Built |
-| 2 | Student accounts made by the office, import from a file, moving to a new year, detail changes, timetable, notices, staff leave, paper consent, coaching classes | To do |
+| 2 | Student accounts made by the office, import from a file, moving to a new year, timetable, notices | Built |
+| 2b | Detail changes with approval, staff leave, consent on paper, coaching classes, parents in the import file | To do |
 | 3 | Fee dues, payments, receipts, concessions, refunds, certificates, ID cards | To do |
 | 4 | Admissions, homework, progress cards for Classes 1 to 8, Class 10 pass rule, exam registration, aptitude test, UDISE+ list | To do |
 | 5 | Sick bay and family health papers, library, books and uniforms, bus | To do |
@@ -44,4 +48,8 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
 
 - The CBSE numbers in `App\Support\MarksRules` came from the ERP and must be checked against the board's documents.
 - The retention periods for attendance, leave and marks in `App\Support\DataRetention` need legal review.
+- On bkesari.com the hub asks everyone for a bkesari account before `/edu` opens (D-039). A student without an email
+  has none, so their user name works only where Education is open without the hub's sign-in. Their guardian and the
+  school see the record either way. The owner has to decide how such students get in.
+- A lawyer should confirm that a school may make accounts for children on its own authority (DPDP Act).
 - Online payment, SMS and hosting are not part of any release yet.

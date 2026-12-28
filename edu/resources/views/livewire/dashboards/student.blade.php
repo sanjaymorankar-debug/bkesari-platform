@@ -69,6 +69,7 @@ new #[Layout('layouts.app')] class extends Component
     </x-slot>
 
     <div class="edu-dash">
+        <x-new-notices />
         <div class="edu-dash__split edu-dash__split--wide">
             <section class="k-card edu-next" aria-labelledby="continue-title">
                 <p class="k-chip k-chip--accent k-chip--plain">{{ __('Continue') }}</p>

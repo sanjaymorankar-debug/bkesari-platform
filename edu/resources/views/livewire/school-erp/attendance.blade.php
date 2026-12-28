@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\ClearsOldErrors;
 use App\Models\AttendanceMark;
 use App\Models\School;
 use App\Models\SchoolClass;
@@ -14,6 +15,8 @@ use Livewire\Volt\Component;
 /** Marking one class for one day. */
 new #[Layout('layouts.app')] class extends Component
 {
+    use ClearsOldErrors;
+
     #[Locked]
     public School $school;
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\ClearsOldErrors;
 use App\Models\SchoolExamPaper;
 use App\Services\SchoolExamService;
 use App\Support\MarksRules;
@@ -11,6 +12,8 @@ use Livewire\Volt\Component;
 /** A teacher entering one subject's marks, or asking for a correction after publishing. */
 new #[Layout('layouts.app')] class extends Component
 {
+    use ClearsOldErrors;
+
     #[Locked]
     public SchoolExamPaper $paper;
 
@@ -86,6 +89,8 @@ new #[Layout('layouts.app')] class extends Component
             'exam' => $this->paper->exam,
             'parts' => $this->paper->rule['parts'],
             'students' => $exams->students($this->paper->exam->schoolClass),
+            // Kept from the marks, so a correction can still be asked for after the class has moved on.
+            'marked' => $this->paper->marks()->with('student:id,name')->get()->sortBy('student.name'),
             'open' => $this->paper->status === 'draft' && ! $this->paper->exam->isPublished(),
         ];
     }
@@ -135,7 +140,7 @@ new #[Layout('layouts.app')] class extends Component
                 <div class="grid sm:grid-cols-3 gap-4">
                     <div>
                         <label for="fixStudent" class="block text-sm font-medium text-gray-700 mb-1">Student</label>
-                        <select wire:model.live="fixStudent" id="fixStudent" class="w-full rounded border-gray-300 text-sm"><option value="">Choose</option>@foreach ($students as $e) <option value="{{ $e->student_user_id }}">{{ $e->student->name }}</option> @endforeach</select>
+                        <select wire:model.live="fixStudent" id="fixStudent" class="w-full rounded border-gray-300 text-sm"><option value="">Choose</option>@foreach ($marked as $m) <option value="{{ $m->student_user_id }}">{{ $m->student->name }}</option> @endforeach</select>
                     </div>
                     @if ($fixStudent !== '') @foreach ($parts as $p) <x-erp-field wire:key="fix-{{ $p['key'] }}" :label="$p['label'].' ('.$p['max'].')'" :name="'fix.'.$p['key']" maxlength="6" /> @endforeach @endif
                 </div>

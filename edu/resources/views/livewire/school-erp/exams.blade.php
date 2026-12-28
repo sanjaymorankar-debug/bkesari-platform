@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\ClearsOldErrors;
 use App\Models\School;
 use App\Models\SchoolExam;
 use App\Models\SchoolMarkCorrection;
@@ -13,6 +14,8 @@ use Livewire\Volt\Component;
 /** A school's own exams this year, and corrections waiting for the management. */
 new #[Layout('layouts.app')] class extends Component
 {
+    use ClearsOldErrors;
+
     #[Locked]
     public School $school;
 

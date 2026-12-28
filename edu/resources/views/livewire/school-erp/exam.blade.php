@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\ClearsOldErrors;
 use App\Models\SchoolExam;
 use App\Services\SchoolErpAccess;
 use App\Services\SchoolExamService;
@@ -12,6 +13,8 @@ use Livewire\Volt\Component;
 /** One exam of one class: its subjects, totals, remarks and publishing. */
 new #[Layout('layouts.app')] class extends Component
 {
+    use ClearsOldErrors;
+
     #[Locked]
     public SchoolExam $exam;
 

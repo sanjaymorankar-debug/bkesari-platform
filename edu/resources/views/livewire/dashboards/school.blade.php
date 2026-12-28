@@ -223,6 +223,7 @@ new #[Layout('layouts.app')] class extends Component
     </x-slot>
 
     <div class="edu-dash">
+        <x-new-notices />
         @if (! $school)
             <div class="k-card k-empty">
                 <span class="k-picon k-picon--lg"><x-k-icon name="school" /></span>
@@ -310,6 +311,8 @@ new #[Layout('layouts.app')] class extends Component
                         ['school-erp.classes', 'Classes', 'The year’s classes, their students and teachers, and holidays.', 'users'],
                         ['school-erp.attendance', 'Attendance', 'Mark a class, or correct an earlier day.', 'check'],
                         ['school-erp.leave', 'Student leave', 'Leave families asked for, waiting for a decision.', 'pending'],
+                        ['school-erp.timetable', 'Timetable', 'The week for each class, without clashes.', 'calendar'],
+                        ['school-erp.notices', 'Notices', 'Write to staff, families or one class.', 'bell'],
                         ['school-erp.exams', 'School exams', 'Teachers enter marks, you publish the report cards.', 'book'],
                         ['fees.manage', 'Fees & charges', 'Publish this year’s fees, and give a reason for any change.', 'calendar'],
                         ['facilities.manage', 'Facilities', 'What the school offers, next to what families report.', 'school'],

@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Concerns\ClearsOldErrors;
 use App\Models\School;
 use App\Models\StudentLeaveRequest;
 use App\Services\SchoolErpAccess;
@@ -13,7 +14,7 @@ use Livewire\WithPagination;
 /** Leave for the class teacher and the school's management to decide. */
 new #[Layout('layouts.app')] class extends Component
 {
-    use WithPagination;
+    use ClearsOldErrors, WithPagination;
 
     #[Locked]
     public School $school;

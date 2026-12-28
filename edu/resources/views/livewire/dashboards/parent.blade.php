@@ -104,6 +104,7 @@ new #[Layout('layouts.app')] class extends Component
     </x-slot>
 
     <div class="edu-dash">
+        <x-new-notices />
         <section class="k-card edu-next" aria-labelledby="next-title">
             <p class="k-chip k-chip--accent k-chip--plain">{{ __('Next step') }}</p>
             <h2 id="next-title">{{ $next['title'] }}</h2>

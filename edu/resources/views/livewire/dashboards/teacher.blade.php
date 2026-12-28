@@ -58,6 +58,7 @@ new #[Layout('layouts.app')] class extends Component
     </x-slot>
 
     <div class="edu-dash">
+        <x-new-notices />
         <ul class="k-stats edu-stats" role="list" aria-label="{{ __('At a glance') }}">
             <li class="k-stat">
                 <span class="k-stat__value">{{ $mySchools->where('status', 'verified')->count() }}</span>
@@ -102,6 +103,8 @@ new #[Layout('layouts.app')] class extends Component
                 <div class="edu-actions">
                     <a href="{{ route('school-erp.attendance', $rel->school_id) }}" wire:navigate class="k-btn k-btn--soft">{{ __('Attendance') }}</a>
                     <a href="{{ route('school-erp.exams', $rel->school_id) }}" wire:navigate class="k-btn k-btn--secondary">{{ __('School exams') }}</a>
+                    <a href="{{ route('school-erp.timetable', $rel->school_id) }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Timetable') }}</a>
+                    <a href="{{ route('school-erp.notices', $rel->school_id) }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Notices') }}</a>
                     <a href="{{ route('school-erp.leave', $rel->school_id) }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Student leave') }}</a>
                 </div>
             </section>

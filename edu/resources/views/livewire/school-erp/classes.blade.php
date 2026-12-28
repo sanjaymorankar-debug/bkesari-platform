@@ -40,6 +40,8 @@ new #[Layout('layouts.app')] class extends Component
 
     public string $minAttendance = '';
 
+    public string $periods = '';
+
     public string $flash = '';
 
     public const DAYS = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'];
@@ -50,6 +52,7 @@ new #[Layout('layouts.app')] class extends Component
         $this->authorizeManager();
         $this->workingDays = array_map('strval', $school->workingDays());
         $this->minAttendance = (string) $school->min_attendance;
+        $this->periods = (string) $school->periods_per_day;
 
         $start = now('Asia/Kolkata')->month >= 4 ? now('Asia/Kolkata')->year : now('Asia/Kolkata')->year - 1;
         $this->yearName = $start.'-'.substr((string) ($start + 1), 2);
@@ -112,10 +115,11 @@ new #[Layout('layouts.app')] class extends Component
         $v = $this->validate([
             'workingDays' => ['required', 'array', 'min:1'], 'workingDays.*' => ['integer', 'between:1,7'],
             'minAttendance' => ['required', 'integer', 'between:0,100'],
+            'periods' => ['required', 'integer', 'between:1,12'],
         ], ['workingDays.required' => 'Choose at least one working day.'], ['minAttendance' => 'lowest attendance']);
         $days = array_unique(array_map('intval', $v['workingDays']));
         sort($days);
-        $this->school->forceFill(['working_days' => implode(',', $days), 'min_attendance' => (int) $v['minAttendance']])->save();
+        $this->school->forceFill(['working_days' => implode(',', $days), 'min_attendance' => (int) $v['minAttendance'], 'periods_per_day' => (int) $v['periods']])->save();
         $this->flash = 'Working days saved.';
     }
 
@@ -164,6 +168,10 @@ new #[Layout('layouts.app')] class extends Component
     <div class="py-8 max-w-5xl mx-auto sm:px-6 lg:px-8 space-y-6">
         @if ($flash)
             <div role="status" aria-live="polite" class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 text-sm">{{ $flash }}</div>
+        @endif
+
+        @if ($year)
+            <p class="text-sm"><a href="{{ route('school-erp.import', $school) }}" wire:navigate class="text-indigo-600 hover:underline">Import students</a> · <a href="{{ route('school-erp.timetable', $school) }}" wire:navigate class="text-indigo-600 hover:underline">Timetable</a> · <a href="{{ route('school-erp.new-year', $school) }}" wire:navigate class="text-indigo-600 hover:underline">New school year</a></p>
         @endif
 
         @if (! $year)
@@ -228,6 +236,7 @@ new #[Layout('layouts.app')] class extends Component
                     </div>
                     <x-input-error :messages="$errors->get('workingDays')" class="mt-2" />
                 </fieldset>
+                <x-erp-field label="Periods in a day" name="periods" type="number" min="1" max="12" />
                 <x-erp-field label="Lowest attendance needed (%)" name="minAttendance" type="number" min="0" max="100" />
                 <button type="submit" class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Save</button>
             </form>

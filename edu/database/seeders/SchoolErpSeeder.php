@@ -7,6 +7,9 @@ use App\Models\School;
 use App\Models\SchoolSubject;
 use App\Models\User;
 use App\Services\SchoolClassService;
+use App\Services\SchoolErpAccess;
+use App\Services\SchoolNoticeService;
+use App\Services\TimetableService;
 use Illuminate\Database\Seeder;
 
 /** One class at the demo school, so the ERP screens open with something in them. */
@@ -34,5 +37,12 @@ class SchoolErpSeeder extends Seeder
         }
 
         $classes->enrol($admin, $class, $student->id);
+
+        foreach ($class->teachings()->orderBy('id')->get() as $i => $teaching) {
+            app(TimetableService::class)->add($admin, $class, $teaching->id, 1, $i + 1, null);
+        }
+
+        app(SchoolNoticeService::class)->write($admin, $school->id, 'Welcome to the new school pages',
+            'Attendance, leave, the timetable and report cards are here from now on.', 'all', null, SchoolErpAccess::today());
     }
 }

@@ -1,8 +1,8 @@
--- Education (Laravel) database for PostgreSQL: all 95 tables + the migrations log.
+-- Education (Laravel) database for PostgreSQL: all 99 tables + the migrations log.
 -- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, users.mobile 2026-11-03;
 -- verification attribution columns added 2026-11-04; users.hub_role 2026-11-17; competitive exams
 -- 2026-12-27, exam topics and report cards, and the
--- school ERP 2026-12-28) from the 75 migrations in
+-- school ERP 2026-12-28) from the 76 migrations in
 -- edu/database/migrations, run with
 -- `php artisan migrate` on PostgreSQL 16 and dumped with `pg_dump --schema-only --no-owner
 -- --no-privileges`. It is therefore exactly what the app's own migrations create on
@@ -1485,6 +1485,7 @@ CREATE TABLE public.invitations (
     accepted_at timestamp(0) without time zone,
     created_at timestamp(0) without time zone,
     updated_at timestamp(0) without time zone,
+    student_user_id bigint,
     CONSTRAINT invitations_role_check CHECK (((role)::text = ANY ((ARRAY['parent'::character varying, 'student'::character varying, 'teacher'::character varying])::text[]))),
     CONSTRAINT invitations_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'revoked'::character varying])::text[])))
 );
@@ -2235,6 +2236,7 @@ CREATE TABLE public.schools (
     recognition_verified_by_user_id bigint,
     working_days character varying(13) DEFAULT '1,2,3,4,5,6'::character varying NOT NULL,
     min_attendance smallint DEFAULT '75'::smallint NOT NULL,
+    periods_per_day smallint DEFAULT '8'::smallint NOT NULL,
     CONSTRAINT schools_board_check CHECK (((board)::text = ANY ((ARRAY['CBSE'::character varying, 'ICSE'::character varying, 'STATE'::character varying, 'IB'::character varying, 'OTHER'::character varying])::text[]))),
     CONSTRAINT schools_management_type_check CHECK (((management_type)::text = ANY ((ARRAY['government'::character varying, 'aided'::character varying, 'private'::character varying, 'international'::character varying])::text[]))),
     CONSTRAINT schools_recognition_status_check CHECK (((recognition_status)::text = ANY ((ARRAY['verified'::character varying, 'pending'::character varying, 'under_review'::character varying])::text[])))
@@ -2410,6 +2412,7 @@ CREATE TABLE public.student_school_relationships (
     updated_at timestamp(0) without time zone,
     decided_at timestamp(0) without time zone,
     decided_by_user_id bigint,
+    admission_no character varying(30),
     CONSTRAINT student_school_relationships_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'verified'::character varying, 'rejected'::character varying])::text[])))
 );
 
@@ -2641,7 +2644,9 @@ CREATE TABLE public.users (
     updated_at timestamp(0) without time zone,
     hub_user_id character varying(80),
     mobile character varying(16),
-    hub_role character varying(64)
+    hub_role character varying(64),
+    managed_by_school_id bigint,
+    password_change_required boolean DEFAULT false NOT NULL
 );
 
 --
@@ -6115,6 +6120,194 @@ ALTER TABLE ONLY public.student_leave_requests
     ADD CONSTRAINT student_leave_requests_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 
+-- ---------- School ERP, office (migration 76, added 2026-12-28) ----------
+
+-- Name: school_notice_reads; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_notice_reads (
+    id bigint NOT NULL,
+    school_notice_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_notices; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_notices (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    title character varying(120) NOT NULL,
+    body text NOT NULL,
+    audience character varying(255) NOT NULL,
+    school_class_id bigint,
+    show_from date NOT NULL,
+    written_by_user_id bigint,
+    withdrawn_at timestamp(0) without time zone,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone,
+    CONSTRAINT school_notices_audience_check CHECK (((audience)::text = ANY ((ARRAY['all'::character varying, 'staff'::character varying, 'families'::character varying, 'class'::character varying])::text[])))
+);
+
+-- Name: school_year_moves; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.school_year_moves (
+    id bigint NOT NULL,
+    school_id bigint NOT NULL,
+    student_user_id bigint NOT NULL,
+    to_class_id bigint,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: timetable_lessons; Type: TABLE; Schema: public; Owner: -
+CREATE TABLE public.timetable_lessons (
+    id bigint NOT NULL,
+    school_class_id bigint NOT NULL,
+    class_teaching_id bigint NOT NULL,
+    weekday smallint NOT NULL,
+    period smallint NOT NULL,
+    room character varying(40),
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+-- Name: school_notice_reads_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_notice_reads_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_notices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_notices_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_year_moves_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.school_year_moves_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: timetable_lessons_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+CREATE SEQUENCE public.timetable_lessons_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: school_notice_reads_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_notice_reads_id_seq OWNED BY public.school_notice_reads.id;
+
+-- Name: school_notices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_notices_id_seq OWNED BY public.school_notices.id;
+
+-- Name: school_year_moves_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.school_year_moves_id_seq OWNED BY public.school_year_moves.id;
+
+-- Name: timetable_lessons_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+ALTER SEQUENCE public.timetable_lessons_id_seq OWNED BY public.timetable_lessons.id;
+
+-- Name: school_notice_reads id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads ALTER COLUMN id SET DEFAULT nextval('public.school_notice_reads_id_seq'::regclass);
+
+-- Name: school_notices id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices ALTER COLUMN id SET DEFAULT nextval('public.school_notices_id_seq'::regclass);
+
+-- Name: school_year_moves id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves ALTER COLUMN id SET DEFAULT nextval('public.school_year_moves_id_seq'::regclass);
+
+-- Name: timetable_lessons id; Type: DEFAULT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons ALTER COLUMN id SET DEFAULT nextval('public.timetable_lessons_id_seq'::regclass);
+
+-- Name: school_notice_reads school_notice_reads_once_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads
+    ADD CONSTRAINT school_notice_reads_once_unique UNIQUE (school_notice_id, user_id);
+
+-- Name: school_notice_reads school_notice_reads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads
+    ADD CONSTRAINT school_notice_reads_pkey PRIMARY KEY (id);
+
+-- Name: school_notices school_notices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices
+    ADD CONSTRAINT school_notices_pkey PRIMARY KEY (id);
+
+-- Name: school_year_moves school_year_moves_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_pkey PRIMARY KEY (id);
+
+-- Name: school_year_moves school_year_moves_student_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_student_unique UNIQUE (school_id, student_user_id);
+
+-- Name: timetable_lessons timetable_lessons_class_unique; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons
+    ADD CONSTRAINT timetable_lessons_class_unique UNIQUE (school_class_id, weekday, period);
+
+-- Name: timetable_lessons timetable_lessons_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons
+    ADD CONSTRAINT timetable_lessons_pkey PRIMARY KEY (id);
+
+-- Name: school_notices_school_idx; Type: INDEX; Schema: public; Owner: -
+CREATE INDEX school_notices_school_idx ON public.school_notices USING btree (school_id, show_from);
+
+-- Name: student_school_one_admission_no; Type: INDEX; Schema: public; Owner: -
+CREATE UNIQUE INDEX student_school_one_admission_no ON public.student_school_relationships USING btree (school_id, lower((admission_no)::text)) WHERE (admission_no IS NOT NULL);
+
+-- Name: invitations invitations_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.invitations
+    ADD CONSTRAINT invitations_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_notice_reads school_notice_reads_school_notice_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads
+    ADD CONSTRAINT school_notice_reads_school_notice_id_foreign FOREIGN KEY (school_notice_id) REFERENCES public.school_notices(id) ON DELETE CASCADE;
+
+-- Name: school_notice_reads school_notice_reads_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notice_reads
+    ADD CONSTRAINT school_notice_reads_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_notices school_notices_school_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices
+    ADD CONSTRAINT school_notices_school_class_id_foreign FOREIGN KEY (school_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: school_notices school_notices_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices
+    ADD CONSTRAINT school_notices_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: school_notices school_notices_written_by_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_notices
+    ADD CONSTRAINT school_notices_written_by_user_id_foreign FOREIGN KEY (written_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: school_year_moves school_year_moves_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_school_id_foreign FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+-- Name: school_year_moves school_year_moves_student_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_student_user_id_foreign FOREIGN KEY (student_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+-- Name: school_year_moves school_year_moves_to_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.school_year_moves
+    ADD CONSTRAINT school_year_moves_to_class_id_foreign FOREIGN KEY (to_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: timetable_lessons timetable_lessons_class_teaching_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons
+    ADD CONSTRAINT timetable_lessons_class_teaching_id_foreign FOREIGN KEY (class_teaching_id) REFERENCES public.class_teachings(id) ON DELETE CASCADE;
+
+-- Name: timetable_lessons timetable_lessons_school_class_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.timetable_lessons
+    ADD CONSTRAINT timetable_lessons_school_class_id_foreign FOREIGN KEY (school_class_id) REFERENCES public.school_classes(id) ON DELETE CASCADE;
+
+-- Name: users users_managed_by_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_managed_by_school_id_foreign FOREIGN KEY (managed_by_school_id) REFERENCES public.schools(id) ON DELETE SET NULL;
+
+
 -- Laravel's migrations log, so a later 'php artisan migrate' only runs NEW migrations.
 INSERT INTO public.migrations VALUES
 	(1, '0001_01_01_000000_create_users_table', 1),
@@ -6191,5 +6384,6 @@ INSERT INTO public.migrations VALUES
 	(72, '2026_12_27_100000_create_competitive_exam_tables', 1),
 	(73, '2026_12_28_100000_add_exam_topics_and_report_emails', 1),
 	(74, '2026_12_28_200000_create_school_erp_core_tables', 1),
-	(75, '2026_12_28_210000_create_school_exam_tables', 1) ON CONFLICT DO NOTHING;
-SELECT pg_catalog.setval('public.migrations_id_seq', 75, true);
+	(75, '2026_12_28_210000_create_school_exam_tables', 1),
+	(76, '2026_12_28_220000_create_school_erp_office_tables', 1) ON CONFLICT DO NOTHING;
+SELECT pg_catalog.setval('public.migrations_id_seq', 76, true);

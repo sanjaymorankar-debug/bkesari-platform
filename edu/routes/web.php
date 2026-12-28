@@ -66,6 +66,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // School ERP (SCHOOL_ERP_PLAN.md). No role middleware: SchoolErpAccess
     // decides per school, class and child inside each component.
+    Volt::route('schools/{school}/import-students', 'school-erp.import')->name('school-erp.import');
+    Volt::route('schools/{school}/new-year', 'school-erp.new-year')->name('school-erp.new-year');
+    Volt::route('schools/{school}/timetable', 'school-erp.timetable')->name('school-erp.timetable');
+    Volt::route('schools/{school}/notices', 'school-erp.notices')->name('school-erp.notices');
     Volt::route('schools/{school}/classes', 'school-erp.classes')->name('school-erp.classes');
     Volt::route('school-classes/{class}', 'school-erp.class')->name('school-erp.class');
     Volt::route('schools/{school}/attendance', 'school-erp.attendance')->name('school-erp.attendance');
@@ -135,6 +139,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('complaints.evidence.download');
 
     Route::view('profile', 'profile')->name('profile');
+    Volt::route('account/password', 'account.password')->name('account.password');
+    Volt::route('account/own', 'account.own')->name('account.own');
 
     Volt::route('settings/two-factor', 'settings.two-factor')->name('settings.two-factor')
         ->middleware('role:school_admin|district_officer|state_officer|national_admin|system_admin');

@@ -58,7 +58,7 @@ class SchoolErpTest extends TestCase
 
     public function test_the_management_sets_up_a_school_from_the_screen(): void
     {
-        $school = $this->makeSchool();
+        $school = $this->makeSchool()->refresh();
         $admin = $this->makeSchoolAdmin($school);
 
         Volt::actingAs($admin)->test('school-erp.classes', ['school' => $school])
@@ -202,9 +202,7 @@ class SchoolErpTest extends TestCase
         $other = app(SchoolClassService::class)->addClass($this->admin, $this->class->year, '10', 'Z', 40);
         $this->enrolNew($other);
 
-        Volt::actingAs($this->mathsTeacher)->withQueryParams(['class' => (string) $other->id, 'day' => '2026-02-31'])
-            ->test('school-erp.attendance', ['school' => $this->school])->assertSee('8 A')->assertDontSee('10 Z')
-            ->assertSet('class', (string) $this->class->id)->assertSet('day', '2026-12-16');
+        $this->actingAs($this->mathsTeacher)->get(route('school-erp.attendance', ['school' => $this->school, 'class' => $other->id, 'day' => '2026-02-31']))->assertOk()->assertSee('8 A, Wednesday, 16 Dec 2026')->assertDontSee('10 Z');
     }
 
     // ---------- leave ----------

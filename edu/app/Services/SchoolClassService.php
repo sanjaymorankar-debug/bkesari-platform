@@ -75,6 +75,12 @@ class SchoolClassService
         $this->assertTeacher($class->school_id, $teacherId, 'teacher');
 
         $key = ['school_class_id' => $class->id, 'school_subject_id' => $subjectId];
+
+        if ($teacherId !== null && ($existing = ClassTeaching::where($key)->first()) !== null
+            && app(TimetableService::class)->clashesFor($existing, $teacherId) > 0) {
+            throw ValidationException::withMessages(['teacher' => 'This teacher already has another class at the time of one of these lessons. Change the timetable first.']);
+        }
+
         $teacherId === null
             ? ClassTeaching::where($key)->delete()
             : ClassTeaching::updateOrCreate($key, ['teacher_user_id' => $teacherId]);

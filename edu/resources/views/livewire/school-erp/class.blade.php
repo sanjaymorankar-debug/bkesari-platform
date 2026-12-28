@@ -1,9 +1,13 @@
 <?php
 
+use App\Livewire\Concerns\ClearsOldErrors;
 use App\Models\SchoolClass;
 use App\Services\SchoolClassService;
 use App\Services\SchoolErpAccess;
+use App\Services\StudentAccountService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Volt\Component;
@@ -11,6 +15,8 @@ use Livewire\Volt\Component;
 /** One class: its students and teachers. The management changes it, its teachers read it. */
 new #[Layout('layouts.app')] class extends Component
 {
+    use ClearsOldErrors;
+
     #[Locked]
     public SchoolClass $class;
 
@@ -23,6 +29,21 @@ new #[Layout('layouts.app')] class extends Component
     public string $subject = '';
 
     public string $teacher = '';
+
+    public string $newName = '';
+
+    public string $newAdmissionNo = '';
+
+    public string $newBorn = '';
+
+    public string $newGender = '';
+
+    public string $newRoll = '';
+
+    public string $newEmail = '';
+
+    /** One-time passwords, for this one page view. Never in the page's saved state. */
+    protected array $slips = [];
 
     public string $flash = '';
 
@@ -44,6 +65,31 @@ new #[Layout('layouts.app')] class extends Component
         $classes->enrol(Auth::user(), $this->class, (int) $v['student'], $v['rollNo'] === '' || $v['rollNo'] === null ? null : (int) $v['rollNo']);
         $this->reset(['student', 'rollNo']);
         $this->flash = 'Student added to the class.';
+    }
+
+    public function addStudent(StudentAccountService $accounts): void
+    {
+        try {
+            $student = $accounts->create(Auth::user(), $this->class, [
+                'admission_no' => trim($this->newAdmissionNo), 'full_name' => trim($this->newName), 'date_of_birth' => $this->newBorn,
+                'gender' => $this->newGender, 'roll_no' => $this->newRoll === '' ? null : $this->newRoll, 'email' => mb_strtolower(trim($this->newEmail)) ?: null,
+            ]);
+        } catch (ValidationException $e) {
+            // The service names its own fields; show each problem under the box it is about.
+            $boxes = ['admission_no' => 'newAdmissionNo', 'full_name' => 'newName', 'date_of_birth' => 'newBorn', 'gender' => 'newGender', 'roll_no' => 'newRoll', 'email' => 'newEmail', 'rollNo' => 'newRoll', 'student' => 'newName'];
+
+            throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn (array $m, string $k): array => [$boxes[$k] ?? 'newName' => $m])->all());
+        }
+
+        $this->slips = [$accounts->giveSignIn(Auth::user(), $student)];
+        $this->reset(['newName', 'newAdmissionNo', 'newBorn', 'newGender', 'newRoll', 'newEmail']);
+        $this->flash = 'Student added to the class.';
+    }
+
+    public function makeSignIns(StudentAccountService $accounts): void
+    {
+        $this->slips = $accounts->giveClassSignIns(Auth::user(), $this->class);
+        $this->flash = $this->slips === [] ? 'Everyone in this class already has their own password.' : '';
     }
 
     public function remove(int $enrolmentId, SchoolClassService $classes): void
@@ -72,6 +118,8 @@ new #[Layout('layouts.app')] class extends Component
 
         return [
             'manages' => $this->manages(),
+            'slips' => $this->slips,
+            'waitingSignIns' => $this->manages() ? $this->class->enrolments()->whereNull('ended_on')->whereHas('student', fn ($q) => $q->where('password_change_required', true)->where('managed_by_school_id', $this->class->school_id))->count() : 0,
             'enrolments' => $this->class->enrolments()->with('student:id,name')->whereNull('ended_on')->orderBy('roll_no')->get(),
             'teachings' => $this->class->teachings()->with(['subject:id,name', 'teacher:id,name'])->get()->sortBy('subject.name'),
             'candidates' => $this->manages() ? $classes->withoutClass($this->class->school_id) : collect(),
@@ -92,6 +140,8 @@ new #[Layout('layouts.app')] class extends Component
         @if ($flash)
             <div role="status" aria-live="polite" class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 text-sm">{{ $flash }}</div>
         @endif
+
+        <x-erp-slips :slips="$slips" />
 
         <div class="bg-white rounded-lg shadow p-6 overflow-x-auto">
             <h3 class="font-semibold text-gray-900 mb-4">Students ({{ $enrolments->count() }} of {{ $class->seats }})</h3>
@@ -116,8 +166,30 @@ new #[Layout('layouts.app')] class extends Component
         </div>
 
         @if ($manages)
-            <form wire:submit="enrol" class="bg-white rounded-lg shadow p-6 space-y-4">
-                <h3 class="font-semibold text-gray-900">Add a student</h3>
+            @if ($waitingSignIns > 0)
+                <div class="bg-white rounded-lg shadow p-6 space-y-3">
+                    <h3 class="font-semibold text-gray-900">Sign-ins</h3>
+                    <p class="text-sm text-gray-600">{{ $waitingSignIns }} {{ Str::plural('student', $waitingSignIns) }} in this class {{ $waitingSignIns === 1 ? 'has' : 'have' }} not chosen a password yet. New one-time passwords replace any slip you gave them before.</p>
+                    <x-erp-button type="button" quiet wire:click="makeSignIns" wire:loading.attr="disabled">Make sign-ins for them</x-erp-button>
+                </div>
+            @endif
+
+            <form wire:submit="addStudent" class="bg-white rounded-lg shadow p-6 space-y-4">
+                <h3 class="font-semibold text-gray-900">Add a new student</h3>
+                <p class="text-sm text-gray-600">For a student who has no Education account. For many at once, <a href="{{ route('school-erp.import', $class->school_id) }}" wire:navigate class="text-indigo-600 hover:underline">import a file</a>.</p>
+                <div class="grid sm:grid-cols-3 gap-4">
+                    <x-erp-field label="Full name" name="newName" maxlength="120" />
+                    <x-erp-field label="Admission number" name="newAdmissionNo" maxlength="30" />
+                    <x-erp-field label="Date of birth" name="newBorn" type="date" />
+                    <x-erp-field label="Gender" name="newGender" type="select"><option value="">Choose</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></x-erp-field>
+                    <x-erp-field label="Roll number (optional)" name="newRoll" type="number" min="1" max="9999" />
+                    <x-erp-field label="Student’s own email (optional)" name="newEmail" type="email" />
+                </div>
+                <x-erp-button>Add new student</x-erp-button>
+            </form>
+
+            <form wire:submit="enrol class="bg-white rounded-lg shadow p-6 space-y-4">
+                <h3 class="font-semibold text-gray-900">Add a student who has an account</h3>
                 <p class="text-sm text-gray-600">Only students the school has approved, and who are in no class now, are listed.</p>
                 <div class="grid sm:grid-cols-2 gap-4">
                     <x-erp-field label="Student" name="student" type="select">
