@@ -629,6 +629,9 @@ S3c's schema comparison and S3d match (6,055 lines, 73 CHECKs). S3b's demo seed,
 
 **edu-tester on the privacy merge, 2026-12-28**: 728 tests (`ParentChildAndInvitationTest` +4, `RetaliationReportTest` +1).
 
+**Two error pages fixed, 2026-12-28**: 730 tests (`ParentChildAndInvitationTest` +1, `ExamScreensTest` +1; the second
+only bites on PostgreSQL).
+
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
 `bootstrap/providers.php`, `database/seeders/FacilitySeeder.php`,
