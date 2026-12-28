@@ -157,6 +157,8 @@ class ExamsInTheErpTest extends TestCase
 
     public function test_the_teachers_get_the_report_by_itself_and_the_parents_the_report_card_by_email(): void
     {
+        // A made-up name can have an apostrophe, which HTML writes another way.
+        $this->student->update(['name' => 'Kabir Joshi']);
         Mail::fake();
         $guardian = $this->makeGuardianOf($this->school, $this->student);
         $second = $this->enrolNew();

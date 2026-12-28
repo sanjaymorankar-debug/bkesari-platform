@@ -126,9 +126,18 @@ class SyllabusTest extends TestCase
         $this->page()->call('taughtAgain', $done->id)->assertSee('the class has a new paper on it');
         $this->assertSame([$first->id, $second->id], ExamClassSetting::orderBy('id')->pluck('competitive_exam_id')->all());
 
+        // Until the new paper is answered the first result still counts, and the chapter cannot be undone.
+        $maths = fn (): array => app(ProgressReportService::class)->subjects($this->class)->firstWhere('teaching.id', $this->teaching->id);
+        $this->assertSame([20, 1], [$maths()['average'], $maths()['revisit']->count()]);
+        $this->page()->assertDontSee('Undo Fractions')->call('undo', $done->id)->assertHasErrors('topic');
+        $this->assertSame([1, 2], [ClassTopic::count(), ExamClassSetting::count()]);
+
+        // One student answers the new paper, another only had the first: each one's last counts once.
+        $other = $this->enrolNew();
+        $this->answer($other, $second, 3);
+        $this->assertSame([40, 2], [$maths()['average'], $maths()['done'][0]['attempts']->count()]);
         $this->answer($this->student, $second, 5);
-        $maths = app(ProgressReportService::class)->subjects($this->class)->firstWhere('teaching.id', $this->teaching->id);
-        $this->assertSame([100, 0], [$maths['average'], $maths['revisit']->count()], 'the last paper counts');
+        $this->assertSame([80, 0], [$maths()['average'], $maths()['revisit']->count()], 'the last paper counts');
 
         $this->page()->call('planAgain', $done->id, true);
         $this->page()->call('taughtAgain', $done->id)->assertSee('There is no other paper on it yet');

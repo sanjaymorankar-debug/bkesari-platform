@@ -132,11 +132,11 @@ new #[Layout('layouts.app')] class extends Component
             'chosen' => $t,
             'mine' => $t !== null && app(SchoolErpAccess::class)->teachesSubject(Auth::user(), $t->schoolClass, $t->school_subject_id),
             'students' => $t?->schoolClass->enrolments()->whereNull('ended_on')->count() ?? 0,
-            'rows' => $t === null ? collect() : $topics->syllabus($t->schoolClass, $t->subject)->map(function ($topic) use ($done, $attempts): array {
+            'rows' => $t === null ? collect() : $topics->syllabus($t->schoolClass, $t->subject)->map(function ($topic) use ($done, $attempts, $topics): array {
                 $d = $done->get($topic->id);
                 $sat = $attempts->get($d?->setting?->competitive_exam_id, collect());
 
-                return ['topic' => $topic, 'done' => $d, 'sat' => $sat->count(), 'average' => ExamAnalysisService::average($sat)];
+                return ['topic' => $topic, 'done' => $d, 'answered' => $d !== null && $topics->answered($d), 'sat' => $sat->count(), 'average' => ExamAnalysisService::average($sat)];
             }),
         ];
     }
@@ -214,8 +214,8 @@ new #[Layout('layouts.app')] class extends Component
                         <span class="flex items-center gap-4">
                             @if ($mine && ! $inOrder && ! $d) <x-erp-button type="button" quiet wire:click="complete({{ $r['topic']->id }})" wire:loading.attr="disabled" aria-label="Mark {{ $r['topic']->name }} completed">Completed</x-erp-button> @endif
                             @if ($set) <a href="{{ route('competitive-exams.class', [$set->competitive_exam_id, $set->school_class_id]) }}" wire:navigate aria-label="Report on {{ $r['topic']->name }}" class="text-indigo-600 hover:underline">Report</a> @endif
-                            @if ($mine && $d && ! $d->revisit && $r['sat'] > 0) <button type="button" wire:click="planAgain({{ $d->id }}, true)" aria-label="Teach {{ $r['topic']->name }} again" class="text-indigo-600 hover:underline">Teach again</button> @endif
-                            @if ($mine && $r['sat'] === 0 && $d && ! $set?->isClosed()) <button type="button" wire:click="undo({{ $d->id }})" wire:confirm="Open {{ $r['topic']->name }} again and take the paper away?" aria-label="Undo {{ $r['topic']->name }}" class="text-red-600 hover:underline">Undo</button> @endif
+                            @if ($mine && $d && ! $d->revisit && $r['answered']) <button type="button" wire:click="planAgain({{ $d->id }}, true)" aria-label="Teach {{ $r['topic']->name }} again" class="text-indigo-600 hover:underline">Teach again</button> @endif
+                            @if ($mine && ! $r['answered'] && $d && ! $set?->isClosed()) <button type="button" wire:click="undo({{ $d->id }})" wire:confirm="Open {{ $r['topic']->name }} again and take the paper away?" aria-label="Undo {{ $r['topic']->name }}" class="text-red-600 hover:underline">Undo</button> @endif
                         </span>
                     </div>
                 @empty

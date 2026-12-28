@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\ClassTeaching;
 use App\Models\ClassTopic;
 use App\Models\CompetitiveExam;
+use App\Models\ExamAttempt;
 use App\Models\ExamClassSetting;
 use App\Models\ExamTopic;
 use App\Models\SchoolClass;
@@ -183,7 +184,13 @@ class ClassTopicService
         return $done->refresh();
     }
 
-    /** A topic marked by mistake, until a student has started the paper. @throws ValidationException */
+    /** Has a student of the class started any paper on it, the one before it was taught again included? */
+    public function answered(ClassTopic $done): bool
+    {
+        return ExamAttempt::where('school_class_id', $done->school_class_id)->whereHas('exam', fn ($q) => $q->where('kind', 'topic')->where('exam_topic_id', $done->exam_topic_id))->exists();
+    }
+
+    /** A topic marked by mistake, until a student has started a paper on it. @throws ValidationException */
     public function undo(User $teacher, ClassTopic $done): void
     {
         abort_unless($this->access->teachesSubject($teacher, $done->schoolClass, $done->school_subject_id), 403);
@@ -192,7 +199,7 @@ class ClassTopicService
             if ($done->setting !== null) {
                 CompetitiveExam::whereKey($done->setting->competitive_exam_id)->lockForUpdate()->firstOrFail();
 
-                if ($this->classes->started($done->setting)) {
+                if ($this->answered($done)) {
                     throw ValidationException::withMessages(['topic' => 'Students have started the paper on this topic, so it stays completed.']);
                 }
 
