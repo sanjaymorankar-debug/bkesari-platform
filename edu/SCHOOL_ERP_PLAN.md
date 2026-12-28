@@ -44,6 +44,7 @@ feature. The original is kept unchanged on the branch `erp/typescript-original` 
   Once the team confirms the order (`in_order`), a teacher completes them in it only; before that, in any order and without planned
   dates. The first chapters came from the starter papers alphabetically, so the team must arrange and confirm each subject. The planned dates come from the timetable, working days and holidays, from the day the
   teacher got the subject, and the page says how many chapters the class is behind.
+- **History stays.** `/students/{id}/history` shows a student's years, classes, attendance, report cards and papers (`StudentHistoryService`). School exams, class reports and progress reports have a year selector. A student's account, or a teacher's who has classes, cannot be deleted (`User::keepsSchoolHistory`). A family's request to erase online exam answers still goes to the data protection officer.
 - **Teach again:** a completed chapter can go on the teacher's list, with a note (`class_topics.revisit`). "Taught again" gives the
   class another short paper it has not had; each student's last answered paper counts in the reports.
 - **Full papers:** school management sets one for a class between two times. Until then the standard can practise with it.

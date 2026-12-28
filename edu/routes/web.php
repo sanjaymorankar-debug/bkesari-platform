@@ -96,6 +96,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('school-classes/{class}', 'school-erp.class')->name('school-erp.class');
     Volt::route('school-classes/{class}/progress', 'school-erp.class-progress')->name('school-erp.class-progress');
     Volt::route('schools/{school}/students/{student}/progress', 'school-erp.student-progress')->name('school-erp.student-progress');
+    Volt::route('students/{student}/history', 'school-erp.history')->name('school-erp.history');
     Volt::route('schools/{school}/attendance', 'school-erp.attendance')->name('school-erp.attendance');
     Volt::route('schools/{school}/leave', 'school-erp.leave')->name('school-erp.leave');
     Volt::route('schools/{school}/students/{student}', 'school-erp.student')->name('school-erp.student');

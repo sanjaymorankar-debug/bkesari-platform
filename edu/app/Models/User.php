@@ -34,6 +34,14 @@ class User extends Authenticatable
 
     protected static function booted(): void
     {
+        // The database would take a child's marks, answers and attendance with
+        // the account, so whoever deletes one is stopped here.
+        static::deleting(function (User $user): void {
+            if ($user->keepsSchoolHistory()) {
+                throw new \DomainException('This account carries school history and cannot be deleted.');
+            }
+        });
+
         // Confirming an email makes the account its owner's: the school that
         // made it can no longer reset it (StudentAccountService).
         static::saving(function (User $user): void {
@@ -55,6 +63,15 @@ class User extends Authenticatable
                 app(HubNotice::class)->passwordChanged($user->hub_user_id);
             }
         });
+    }
+
+    /** A student, now or before, or a teacher whose classes' reports would lose a subject. */
+    public function keepsSchoolHistory(): bool
+    {
+        return $this->hasRole('student')
+            || ClassEnrolment::where('student_user_id', $this->id)->exists()
+            || ExamAttempt::where('student_user_id', $this->id)->exists()
+            || ClassTeaching::where('teacher_user_id', $this->id)->exists();
     }
 
     /** A school made this sign-in and can still get into it (LimitSchoolMadeAccounts). */

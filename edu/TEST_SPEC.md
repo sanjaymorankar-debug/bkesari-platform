@@ -361,6 +361,7 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-31 | A complaint that is not solved in time, or whose action did not solve it, reaches the next of four authorities; nobody who works at the school or made the complaint is its officer; emails and officers' pages never carry the name, email or anonymous reference; a complaint kept from the school is in nothing the school sees | `ComplaintRouteTest` |
 | EDU-CR-32 | One person has one voice about a teacher or school in 30 days; nothing shows below 5 people, nor a statement under 3; a teacher never reads the texts; older ratings are not shown to the school | `RatingsTest` |
 | EDU-CR-33 | A teacher completes chapters in the order the team confirmed and no other, in any order before that; a chapter taught again gives a paper the class has not had, or none | `SyllabusTest` |
+| EDU-CR-34 | A student's history (each year's class, attendance, report cards and papers) stays from the first class to the last and opens to the student, a guardian verified for them and the schools' own staff, each school its own part; an earlier year can be chosen for school exams, class reports and progress reports; no student, and no teacher with classes, can delete their account | `StudentHistoryTest` |
 
 ### R3 — change-area map
 
@@ -684,6 +685,8 @@ S3d, S4, S5, S6 and S7 were **not** run on it.
 **Syllabus order and teach again, 2026-12-28**: 842 tests (`SyllabusTest` 4), 80 migrations. S3a SQLite 836 passed, 6 skipped; S3a
 PostgreSQL 840 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison matches (8,048 lines). Hub: 238
 passed. S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Student history, 2026-12-28**: 852 tests (`StudentHistoryTest` 10), no migration. S3a SQLite 846 passed, 6 skipped; S3a PostgreSQL 850 passed, 1 skipped, 1 failed on the development Mac (`NeonReadinessTest`, prepared statements; passes on GitHub).
 
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
