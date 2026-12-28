@@ -119,11 +119,15 @@ new #[Layout('layouts.app')] class extends Component
             <h3 class="font-semibold text-amber-900 mb-2">Some things cannot be deleted, and it's fair to say so now</h3>
             <ul class="text-sm text-amber-900 space-y-2">
                 @foreach ($categories as $key => $meta)
-                    @unless ($meta['erasable'])
+                    @if (! $meta['erasable'])
                         <li>
                             <strong>{{ $meta['label'] }}</strong> — {{ $meta['basis'] }}
                         </li>
-                    @endunless
+                    @elseif (isset($meta['while_studying']))
+                        <li>
+                            <strong>{{ $meta['label'] }}</strong> — {{ $meta['while_studying'] }}
+                        </li>
+                    @endif
                 @endforeach
             </ul>
         </div>
@@ -158,9 +162,11 @@ new #[Layout('layouts.app')] class extends Component
                                 {{ $meta['label'] }}
                                 <span class="text-xs text-gray-400">
                                     &middot; kept {{ \App\Support\DataRetention::retentionLabel($key) }}
-                                    @unless ($meta['erasable'])
+                                    @if (! $meta['erasable'])
                                         &middot; <span class="text-amber-700">cannot be deleted</span>
-                                    @endunless
+                                    @elseif (isset($meta['while_studying']))
+                                        &middot; <span class="text-amber-700">cannot be deleted while the student is studying</span>
+                                    @endif
                                 </span>
                             </span>
                         </label>
