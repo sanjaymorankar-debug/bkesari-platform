@@ -49,6 +49,9 @@ final class HubIdentity
         'student' => 'student',
         'teacher' => 'teacher',
         'school_admin' => 'school_admin',
+        'paper_setter' => 'paper_setter',
+        // No rights by itself: the system admin appoints an officer to a level.
+        'officer' => 'public',
         'admin' => 'system_admin',
     ];
 

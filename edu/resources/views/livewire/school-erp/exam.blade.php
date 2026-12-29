@@ -4,6 +4,7 @@ use App\Livewire\Concerns\ClearsOldErrors;
 use App\Models\SchoolExam;
 use App\Services\SchoolErpAccess;
 use App\Services\SchoolExamService;
+use App\Services\SchoolReportCardEmailService;
 use App\Support\MarksRules;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
@@ -33,7 +34,10 @@ new #[Layout('layouts.app')] class extends Component
     {
         $this->exam = $exam;
         $this->authorizeStaff();
-        $this->remarks = $exam->remarks()->pluck('remark', 'student_user_id')->all();
+        // Public properties reach the browser, so only the class teacher's page holds the remarks.
+        if (app(SchoolErpAccess::class)->leads(Auth::user(), $exam->schoolClass)) {
+            $this->remarks = $exam->remarks()->pluck('remark', 'student_user_id')->all();
+        }
     }
 
     private function authorizeStaff(): void
@@ -87,7 +91,8 @@ new #[Layout('layouts.app')] class extends Component
         $this->authorizeStaff();
         $class = $this->exam->schoolClass;
         $papers = $this->exam->papers()->with(['subject:id,name', 'marks'])->get()->sortBy('subject.name')->values();
-        $students = $exams->students($class);
+        $students = $exams->roster($this->exam);
+        $open = $access->studentsOpenTo(Auth::user(), $class);
 
         return [
             'schoolClass' => $class,
@@ -97,10 +102,11 @@ new #[Layout('layouts.app')] class extends Component
             'missing' => $papers->mapWithKeys(fn ($p): array => [$p->id => $exams->missing($p)]),
             'mine' => $papers->filter(fn ($p): bool => $exams->canEnter(Auth::user(), $p))->modelKeys(),
             'students' => $students,
+            'reach' => app(SchoolReportCardEmailService::class)->reach($this->exam, $students->pluck('student_user_id')->all()),
             'totals' => $students->mapWithKeys(fn ($e): array => [$e->student_user_id => $papers->mapWithKeys(fn ($p): array => [
                 $p->id => MarksRules::calculate($p->rule, $p->marks->firstWhere('student_user_id', $e->student_user_id)->scores ?? []),
             ])]),
-            'cards' => $this->exam->reportCards()->orderBy('version')->get()->keyBy('student_user_id'),
+            'cards' => $this->exam->reportCards()->whereIn('student_user_id', $open)->orderBy('version')->get()->keyBy('student_user_id'),
             'subjects' => $class->school->subjects()->whereNotIn('id', $papers->pluck('school_subject_id'))->orderBy('name')->get(['id', 'name']),
             'rules' => MarksRules::all(),
         ];
@@ -109,10 +115,10 @@ new #[Layout('layouts.app')] class extends Component
 
 <div>
     <x-slot name="title">{{ $exam->name }}</x-slot>
-    <x-slot name="header"><h2 class="font-semibold text-xl text-gray-800 leading-tight">{{ $exam->name }}, class {{ $schoolClass->label() }}</h2></x-slot>
+    <x-slot name="header"><h2 class="font-semibold text-xl text-gray-800 leading-tight">{{ $exam->name }}, class {{ $schoolClass->label() }}, {{ $schoolClass->year->name }}</h2></x-slot>
 
     <div class="py-8 max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
-        <a href="{{ route('school-erp.exams', $schoolClass->school_id) }}" wire:navigate class="text-sm text-indigo-600 hover:underline">All school exams</a>
+        <a href="{{ route('school-erp.exams', $schoolClass->year->is_current ? $schoolClass->school_id : ['school' => $schoolClass->school_id, 'year' => $schoolClass->school_year_id]) }}" wire:navigate class="text-sm text-indigo-600 hover:underline">All school exams</a>
         @if ($flash)
             <div role="status" aria-live="polite" class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 text-sm">{{ $flash }}</div>
         @endif
@@ -199,6 +205,14 @@ new #[Layout('layouts.app')] class extends Component
                     <p class="text-sm text-gray-600">Compare each name with its marks in the table above. Look for marks that do not fit the student, such as two neighbours swapped. If something is wrong, ask the management to return that subject.</p>
                     <button type="button" wire:click="check" wire:confirm="Have you compared every name with its marks?" class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">I have checked names and marks</button>
                 @endif
+            </div>
+        @endif
+
+        @if ($manages && $students->isNotEmpty())
+            <div class="bg-white rounded-lg shadow p-6 space-y-2">
+                <h3 class="font-semibold text-gray-900">Report cards by email</h3>
+                <p class="text-sm text-gray-600">{{ $reach['reachable'] }} of {{ $reach['students'] }} students have a parent verified at this school with a confirmed email address.@if ($exam->isPublished()) Report cards emailed for {{ $reach['emailed'] }} of them so far.@endif</p>
+                <p class="text-sm text-gray-600">{{ $exam->isPublished() ? 'Emails go out a few at a time. A parent verified within 30 days of publishing still gets it by email.' : 'After you publish, each of these parents gets the report card by email.' }}@if ($reach['reachable'] < $reach['students']) Ask the other parents to register and link to their child. Their report card is on screen once they are verified.@endif</p>
             </div>
         @endif
 

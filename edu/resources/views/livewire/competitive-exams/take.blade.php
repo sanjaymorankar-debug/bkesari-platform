@@ -2,6 +2,8 @@
 
 use App\Models\CompetitiveExam;
 use App\Models\ExamAttempt;
+use App\Models\ExamAttemptQuestion;
+use App\Models\ExamQuestion;
 use App\Services\ExamAccessService;
 use App\Services\ExamAttemptService;
 use App\Services\ExamReportCardService;
@@ -43,14 +45,14 @@ new #[Layout('layouts.app')] class extends Component
 
         if ($attempt) {
             $this->attemptId = $attempt->id;
-            $this->finishIfOver() || $this->show(1);
+            $this->finishIfOver() || $this->show($this->first());
         }
     }
 
     public function begin(ExamAttemptService $attempts): void
     {
         $this->attemptId = $attempts->start(Auth::user(), $this->exam)->id;
-        $this->finishIfOver() || $this->show(1);
+        $this->finishIfOver() || $this->show($this->first());
     }
 
     private function attempt(): ExamAttempt
@@ -72,9 +74,17 @@ new #[Layout('layouts.app')] class extends Component
         return true;
     }
 
+    /** Where to open the paper: an adaptive one goes on from its newest question. */
+    private function first(): int
+    {
+        $attempt = $this->attempt();
+
+        return $attempt->adaptive ? (int) $attempt->given()->max('position') : 1;
+    }
+
     private function questionId(int $number): int
     {
-        return (int) $this->exam->questions()->skip($number - 1)->firstOrFail()->id;
+        return (int) $this->attempt()->given()->where('position', $number)->firstOrFail()->exam_question_id;
     }
 
     public function show(int $number): void
@@ -83,14 +93,43 @@ new #[Layout('layouts.app')] class extends Component
             return;
         }
 
+        $attempt = $this->attempt();
+        $number = max(1, min($number, (int) $attempt->given()->max('position')));
+
+        // An answer the student has moved on from is final, so it is not opened again.
+        if ($attempt->adaptive && $attempt->given()->where('position', $number)->first()->isLocked()) {
+            $number = (int) ($attempt->given()->where(fn ($q) => $q->whereNull('result')->orWhere('result', 'unanswered'))->max('position') ?? $number);
+        }
+
         $this->resetValidation();
-        $this->number = max(1, min($number, $this->exam->questions()->count()));
-        $answer = $this->attempt()->answers()->where('exam_question_id', $this->questionId($this->number))->first();
+        $this->number = $number;
+        $answer = $attempt->answers()->where('exam_question_id', $this->questionId($this->number))->first();
         $ids = array_map('strval', $answer->selected_option_ids ?? []);
 
         $this->ticked = $ids;
         $this->chosen = $ids[0] ?? '';
         $this->review = (bool) ($answer->marked_for_review ?? false);
+    }
+
+    /** On to the next question. In an adaptive paper this settles the answer first. */
+    public function next(ExamAttemptService $attempts): void
+    {
+        if ($this->finishIfOver()) {
+            return;
+        }
+
+        $attempts->moveOn($this->attempt(), $this->number);
+        $this->show($this->attempt()->adaptive ? $this->first() : $this->number + 1);
+    }
+
+    /** "None of these is correct" and the options exclude each other. */
+    public function updatedTicked(): void
+    {
+        $none = (string) ExamQuestion::NONE;
+
+        if (count($this->ticked) > 1 && in_array($none, $this->ticked, true)) {
+            $this->ticked = end($this->ticked) === $none ? [$none] : array_values(array_diff($this->ticked, [$none]));
+        }
     }
 
     public function updated(string $property): void
@@ -144,23 +183,27 @@ new #[Layout('layouts.app')] class extends Component
         $attempt = $this->attemptId ? $this->attempt() : null;
 
         if (! $attempt) {
-            return ['attempt' => null, 'total' => $this->exam->questions()->count()];
+            return ['attempt' => null, 'total' => $this->exam->length()];
         }
 
-        $questions = $this->exam->questions()->get(['id', 'position', 'subject']);
+        $given = $attempt->given()->with('question:id,subject')->get();
+        $now = $attempt->given()->where('position', $this->number)->with('question.options')->firstOrFail();
         $answers = $attempt->answers()->get()->keyBy('exam_question_id');
 
         return [
             'attempt' => $attempt,
-            'total' => $questions->count(),
-            'question' => $this->exam->questions()->with('options')->findOrFail($questions[$this->number - 1]->id),
+            'total' => $attempt->question_total,
+            'question' => $now->asSeen(),
+            'locked' => $attempt->adaptive && $now->isLocked(),
+            'last' => $this->number >= $attempt->question_total,
             'secondsLeft' => max(0, (int) ceil(now()->diffInSeconds($attempt->ends_at, false))),
             'answered' => $answers->filter(fn ($a): bool => $a->selected_option_ids !== [])->count(),
-            'palette' => $questions->values()->map(fn ($q, int $i): array => [
-                'number' => $i + 1,
-                'subject' => $q->subject,
-                'answered' => ($answers->get($q->id)->selected_option_ids ?? []) !== [],
-                'review' => (bool) ($answers->get($q->id)->marked_for_review ?? false),
+            'palette' => $given->map(fn (ExamAttemptQuestion $g): array => [
+                'number' => $g->position,
+                'subject' => $g->question->subject,
+                'answered' => ($answers->get($g->exam_question_id)->selected_option_ids ?? []) !== [],
+                'review' => (bool) ($answers->get($g->exam_question_id)->marked_for_review ?? false),
+                'locked' => $attempt->adaptive && $g->isLocked(),
             ])->groupBy('subject'),
         ];
     }
@@ -180,6 +223,9 @@ new #[Layout('layouts.app')] class extends Component
                     <li>Round buttons mean one answer is correct. Square boxes mean two or more are correct.</li>
                     <li>Where several answers are correct, you earn marks for each correct one you tick.</li>
                     <li>Questions can carry different marks. Some wrong answers may take marks off that question, but never below 0.</li>
+                    @if ($exam->question_order === 'adaptive' || $exam->isFromBank())
+                        <li>Your next question depends on your answers, so classmates get different questions. Once you press Next, an answer stays. You can come back to a question you left empty.</li>
+                    @endif
                     <li>Answers save as you tick them. You can sit this paper once.</li>
                     <li>The clock keeps running if you close the page. When time is up, the paper is handed in for you.</li>
                 </ul>
@@ -228,38 +274,53 @@ new #[Layout('layouts.app')] class extends Component
                             @foreach ($question->options as $option)
                                 <label wire:key="option-{{ $option->id }}" class="flex items-center gap-3 p-3 rounded border border-gray-300 hover:bg-gray-50 cursor-pointer">
                                     @if ($question->answer_type === 'one_correct')
-                                        <input type="radio" wire:model.live="chosen" name="answer-{{ $question->id }}" value="{{ $option->id }}" class="text-indigo-600">
+                                        <input type="radio" wire:model.live="chosen" name="answer-{{ $question->id }}" value="{{ $option->id }}" @disabled($locked) class="text-indigo-600">
                                     @else
-                                        <input type="checkbox" wire:model.live="ticked" value="{{ $option->id }}" class="rounded text-indigo-600">
+                                        <input type="checkbox" wire:model.live="ticked" value="{{ $option->id }}" @disabled($locked) class="rounded text-indigo-600">
                                     @endif
                                     <span class="text-gray-900">{{ $option->letter() }}. {{ $option->option_text }}</span>
                                 </label>
                             @endforeach
+                            @if ($attempt->offers_none)
+                                <label wire:key="none-{{ $question->id }}" class="flex items-center gap-3 p-3 rounded border border-gray-300 hover:bg-gray-50 cursor-pointer">
+                                    @if ($question->answer_type === 'one_correct')
+                                        <input type="radio" wire:model.live="chosen" name="answer-{{ $question->id }}" value="{{ ExamQuestion::NONE }}" @disabled($locked) class="text-indigo-600">
+                                    @else
+                                        <input type="checkbox" wire:model.live="ticked" value="{{ ExamQuestion::NONE }}" @disabled($locked) class="rounded text-indigo-600">
+                                    @endif
+                                    <span class="text-gray-900">None of these is correct</span>
+                                </label>
+                            @endif
                         </div>
                     </fieldset>
                     @error('answer') <p role="alert" class="text-sm text-red-600 mt-3">{{ $message }}</p> @enderror
                     <p wire:offline class="text-sm text-red-600 mt-3">You are offline. Answers are not being saved.</p>
 
                     <div class="flex flex-wrap items-center justify-between gap-3 mt-6">
+                        @if ($attempt->adaptive)
+                            <p class="text-sm text-gray-600">{{ $locked ? 'You have answered every question. Submit your paper when you are ready.' : ($last ? 'This is the last question.' : 'Leave it empty to come back to it later.') }}</p>
+                            @unless ($locked) <button type="button" wire:click="next" wire:loading.attr="disabled" class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">{{ $last ? 'Save answer' : 'Next' }}</button> @endunless
+                        @else
                         <div class="flex items-center gap-4 text-sm">
                             <label class="flex items-center gap-2"><input type="checkbox" wire:model.live="review" class="rounded text-indigo-600"> Come back to this</label>
                             <button type="button" wire:click="clear" class="text-gray-600 hover:underline">Clear answer</button>
                         </div>
                         <div class="flex gap-3">
                             <button type="button" wire:click="show({{ $number - 1 }})" @disabled($number === 1) class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50">Previous</button>
-                            <button type="button" wire:click="show({{ $number + 1 }})" @disabled($number === $total) class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">Next</button>
+                            <button type="button" wire:click="next" @disabled($number === $total) class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">Next</button>
                         </div>
+                        @endif
                     </div>
                 </div>
 
                 <nav aria-label="All questions" class="bg-white rounded-lg shadow p-6 space-y-4">
-                    <p class="text-xs text-gray-600">Filled: answered. Amber: come back to this.</p>
+                    <p class="text-xs text-gray-600">{{ $attempt->adaptive ? 'Filled: answered. Empty: left for later, press to go back.' : 'Filled: answered. Amber: come back to this.' }}</p>
                     @foreach ($palette as $subject => $items)
                         <div wire:key="palette-{{ $loop->index }}">
                             <h3 class="text-sm font-medium text-gray-900 mb-2">{{ $subject }}</h3>
                             <div class="flex flex-wrap gap-1">
                                 @foreach ($items as $item)
-                                    <button type="button" wire:click="show({{ $item['number'] }})" wire:key="go-{{ $item['number'] }}"
+                                    <button type="button" wire:click="show({{ $item['number'] }})" wire:key="go-{{ $item['number'] }}" @disabled($item['locked'])
                                         @if ($item['number'] === $number) aria-current="true" @endif
                                         aria-label="Question {{ $item['number'] }}, {{ $item['answered'] ? 'answered' : 'not answered' }}{{ $item['review'] ? ', come back to this' : '' }}"
                                         @class([

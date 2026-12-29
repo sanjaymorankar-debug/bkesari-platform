@@ -19,6 +19,7 @@
 
                     {{ $slot }}
 
+                    @guest
                     <p class="edu-auth__separate">
                         <x-k-icon name="lock" class="k-icon--sm" />
                         <span>
@@ -26,6 +27,7 @@
                             {{ __('Signing in here does not sign you in to other bkesari projects, and their accounts do not work here.') }}
                         </span>
                     </p>
+                    @endguest
                 </div>
 
                 {{-- What an account is for, beside the form on wide screens.

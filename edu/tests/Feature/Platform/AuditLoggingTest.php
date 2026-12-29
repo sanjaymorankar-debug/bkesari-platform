@@ -373,6 +373,8 @@ class AuditLoggingTest extends TestCase
         [$school, $complaint, $submitter] = $this->submittedComplaint();
         $officer = $this->makeDistrictOfficer($school);
 
+        $complaint->forceFill(['is_child_safety_flag' => true])->save();
+
         Volt::actingAs($officer)->test('complaints.show', ['complaint' => $complaint])
             ->set('identityReason', 'Child safety escalation requires contacting the family directly.')
             ->call('revealIdentity');

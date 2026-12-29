@@ -68,6 +68,18 @@ class SchoolExamTest extends TestCase
         }
     }
 
+    public function test_only_the_class_teachers_page_holds_the_remarks(): void
+    {
+        $id = $this->student->id;
+        Volt::actingAs($this->classTeacher)->test('school-erp.exam', ['exam' => $this->exam])
+            ->set("remarks.{$id}", 'Careful with units.')->call('saveRemarks')->assertHasNoErrors();
+
+        Volt::actingAs($this->classTeacher)->test('school-erp.exam', ['exam' => $this->exam])->assertSet("remarks.{$id}", 'Careful with units.');
+        foreach ([$this->mathsTeacher, $this->admin] as $user) {
+            Volt::actingAs($user)->test('school-erp.exam', ['exam' => $this->exam])->assertOk()->assertSet('remarks', []);
+        }
+    }
+
     public function test_from_marks_to_the_familys_report_card(): void
     {
         $guardian = $this->makeGuardianOf($this->school, $this->student);

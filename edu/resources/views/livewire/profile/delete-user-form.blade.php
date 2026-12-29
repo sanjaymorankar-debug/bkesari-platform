@@ -13,6 +13,8 @@ new class extends Component
      */
     public function deleteUser(Logout $logout): void
     {
+        abort_if(Auth::user()->keepsSchoolHistory(), 403, 'This account carries school history and cannot be deleted.');
+
         $this->validate([
             'password' => ['required', 'string', 'current_password'],
         ]);
@@ -24,6 +26,17 @@ new class extends Component
 }; ?>
 
 <section class="space-y-6">
+    @if (Auth::user()->keepsSchoolHistory())
+        <header>
+            <h2 class="edu-panel__title">{{ __('Your account is kept') }}</h2>
+            @if (Auth::user()->hasRole('student'))
+                <p class="edu-panel__intro">{{ __('Your school history stays with you from class to class until you pass out, so this account and its records cannot be deleted. If something in them is wrong, ask your school to correct it.') }}</p>
+                <p class="mt-4"><a href="{{ route('school-erp.history', Auth::id()) }}" wire:navigate class="k-btn k-btn--secondary">{{ __('My history') }}</a></p>
+            @else
+                <p class="edu-panel__intro">{{ __('Students’ school records depend on this account, so it cannot be deleted.') }}</p>
+            @endif
+        </header>
+    @else
     <header>
         <h2 class="edu-panel__title">
             {{ __('Delete Account') }}
@@ -76,4 +89,5 @@ new class extends Component
             </div>
         </form>
     </x-modal>
+    @endif
 </section>

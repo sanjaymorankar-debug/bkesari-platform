@@ -2,13 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\ClassEnrolment;
 use App\Models\CompetitiveExam;
 use App\Models\ExamAttempt;
+use App\Models\ExamClassSetting;
+use App\Models\SchoolClass;
 use App\Models\SchoolStaff;
 use App\Models\StudentSchoolRelationship;
 use App\Models\TeacherSchoolRelationship;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /**
  * Who may set, sit and see competitive exams.
@@ -21,14 +26,14 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class ExamAccessService
 {
-    public function __construct(private readonly ConsentService $consent) {}
+    public function __construct(private readonly ConsentService $consent, private readonly SchoolErpAccess $erp) {}
 
     /**
-     * Schools this user sets papers for: verified teachers and school admins.
+     * Schools where this user sees students' results: verified teachers and school management.
      *
      * @return list<int>
      */
-    public function setterSchoolIds(User $user): array
+    public function staffSchoolIds(User $user): array
     {
         $ids = collect($this->managedSchoolIds($user));
 
@@ -52,35 +57,38 @@ class ExamAccessService
             : [];
     }
 
-    public function isSetter(User $user): bool
+    /**
+     * Papers are written by the paper-setting team alone (and the system
+     * admin). Teachers and school management never write them, so someone who
+     * works at a school cannot, whatever other role they hold.
+     */
+    public function canSet(User $user): bool
     {
-        return $user->hasRole('system_admin') || $this->setterSchoolIds($user) !== [];
+        return $user->hasRole('system_admin') || ($user->hasRole('paper_setter') && $this->staffSchoolIds($user) === []);
     }
 
-    /** Platform papers belong to the system admin; a school's papers to its own setters. */
+    /** A school's own papers from before the team existed are the team's too. */
     public function canManage(User $user, CompetitiveExam $exam): bool
     {
-        if ($exam->school_id === null) {
-            return $user->hasRole('system_admin');
-        }
-
-        return $user->hasRole('system_admin')
-            || in_array($exam->school_id, $this->setterSchoolIds($user), true);
+        return $this->canSet($user);
     }
 
     /**
      * Published papers for a standard the student is verified in: their own
-     * school's, and the platform's.
+     * school's, and the platform's. A paper set for the student's class is open
+     * only between its times. A short paper on a topic opens in no other way.
      */
     public function papersFor(User $student): Builder
     {
+        $classIds = $this->classIds($student);
+
         $enrolments = $student->hasRole('student')
             ? StudentSchoolRelationship::where('user_id', $student->id)->where('status', 'verified')->get()
             : collect();
 
         return CompetitiveExam::query()
             ->where('status', 'published')
-            ->where(function (Builder $query) use ($enrolments): void {
+            ->where(function (Builder $query) use ($enrolments, $classIds): void {
                 $query->whereRaw('1 = 0');
 
                 foreach ($enrolments as $enrolment) {
@@ -90,8 +98,15 @@ class ExamAccessService
                         continue;
                     }
 
+                    $mine = fn (Builder $set): Builder => $set->whereIn('school_class_id', $classIds);
+
                     $query->orWhere(fn (Builder $q) => $q->where('standard', $standard)
-                        ->where(fn (Builder $s) => $s->whereNull('school_id')->orWhere('school_id', $enrolment->school_id)));
+                        ->where(fn (Builder $s) => $s->whereNull('school_id')->orWhere('school_id', $enrolment->school_id))
+                        ->where(fn (Builder $open) => $open
+                            ->whereHas('classSettings', fn (Builder $set) => $mine($set)->openNow())
+                            // Set for nobody in their class: a full paper is there to practise with.
+                            ->orWhere(fn (Builder $free) => $free->where('kind', 'full')->whereDoesntHave('classSettings', $mine)
+                                ->where(fn (Builder $own) => $own->whereNull('school_id')->orWhereDoesntHave('classSettings')))));
                 }
             });
     }
@@ -99,6 +114,56 @@ class ExamAccessService
     public function canSit(User $user, CompetitiveExam $exam): bool
     {
         return $this->papersFor($user)->whereKey($exam->id)->exists();
+    }
+
+    /** @return Collection<int, ExamClassSetting> papers set for the student's class that open later, soonest first */
+    public function comingUpFor(User $student): Collection
+    {
+        return ExamClassSetting::whereIn('school_class_id', $this->classIds($student))->where('opens_at', '>', now())
+            ->whereHas('exam', fn (Builder $q) => $q->where('status', 'published'))->with('exam')->orderBy('opens_at')->get();
+    }
+
+    /**
+     * @param  list<int>  $examIds
+     * @return Collection<int, Carbon> paper id => when it closes for this student's class
+     */
+    public function closingTimes(User $student, array $examIds): Collection
+    {
+        return ExamClassSetting::whereIn('competitive_exam_id', $examIds)->whereIn('school_class_id', $this->classIds($student))->pluck('closes_at', 'competitive_exam_id');
+    }
+
+    /** @return list<int> the classes this student is in now */
+    private function classIds(User $student): array
+    {
+        return ClassEnrolment::where('student_user_id', $student->id)->whereNull('ended_on')->pluck('school_class_id')->all();
+    }
+
+    /** The ERP class the student sits this paper in, or null at a school that has not set up classes. */
+    public function schoolClassFor(User $student, CompetitiveExam $exam): ?SchoolClass
+    {
+        return SchoolClass::whereKey($this->classIds($student))
+            ->when($exam->school_id, fn (Builder $q) => $q->where('school_id', $exam->school_id))->orderBy('id')->get()
+            ->first(fn (SchoolClass $c): bool => self::standardFrom($c->name) === $exam->standard);
+    }
+
+    /**
+     * When the right answers may be shown, or null when they already may. A
+     * student who finishes early could otherwise pass them on to classmates
+     * who are still to write.
+     */
+    public function answersHeldUntil(User $viewer, ExamAttempt $attempt): ?Carbon
+    {
+        $class = $attempt->school_class_id === null ? null : SchoolClass::find($attempt->school_class_id);
+        $settings = ExamClassSetting::where('competitive_exam_id', $attempt->competitive_exam_id);
+
+        if ($class === null || ! (clone $settings)->where('school_class_id', $class->id)->exists()) {
+            return null;
+        }
+
+        // Another division may write the same paper later than this one.
+        $last = $settings->whereHas('schoolClass', fn (Builder $q) => $q->where('school_id', $class->school_id))->orderByDesc('closes_at')->first()->closes_at;
+
+        return $last->lessThanOrEqualTo(now()) || $this->attemptsVisibleToStaff($viewer)->whereKey($attempt->id)->exists() ? null : $last;
     }
 
     /** The student's class at the enrolment that opens this paper to them. */
@@ -114,16 +179,32 @@ class ExamAccessService
     {
         return $viewer->id === $attempt->student_user_id
             || $this->consent->isVerifiedGuardian($viewer, $attempt->student_user_id)
-            || $this->attemptsVisibleToSetter($viewer)->whereKey($attempt->id)->exists();
+            || $this->attemptsVisibleToStaff($viewer)->whereKey($attempt->id)->exists();
     }
 
     /**
-     * Attempts a setter may see: only by students enrolled at a school they set
-     * papers for, and never another school's paper.
+     * Attempts a teacher or school management may see: only by students of their
+     * own school, and never another school's paper. Once the school has set up
+     * this year's classes, a teacher sees the classes they teach and no others,
+     * as everywhere in the school ERP; management sees every class.
      */
-    public function attemptsVisibleToSetter(User $setter): Builder
+    public function attemptsVisibleToStaff(User $staff): Builder
     {
-        return $this->attemptsInSchools($this->setterSchoolIds($setter));
+        $managed = $this->managedSchoolIds($staff);
+        $taught = array_diff($this->staffSchoolIds($staff), $managed);
+        $withClasses = SchoolClass::whereIn('school_id', $taught)->whereHas('year', fn (Builder $q) => $q->where('is_current', true))
+            ->distinct()->pluck('school_id')->all();
+
+        return ExamAttempt::query()->where(function (Builder $query) use ($staff, $managed, $taught, $withClasses): void {
+            $query->whereIn('exam_attempts.id', $this->attemptsInSchools([...$managed, ...array_diff($taught, $withClasses)])->select('exam_attempts.id'));
+
+            foreach ($withClasses as $schoolId) {
+                $query->orWhereIn('exam_attempts.id', $this->attemptsInSchools([$schoolId])
+                    ->whereIn('student_user_id', ClassEnrolment::whereNull('ended_on')
+                        ->whereIn('school_class_id', $this->erp->classesFor($staff, $schoolId)->select('id'))->select('student_user_id'))
+                    ->select('exam_attempts.id'));
+            }
+        });
     }
 
     /**

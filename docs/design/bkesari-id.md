@@ -30,7 +30,7 @@ Projects come from `hub_projects` (`visibility`, `roles`):
 | Environmental Activities | `/environment/` | `open` | — |
 | ATIP | `/ATIP/` | `owner` (the built-in administrators and `HUB_OWNER_EMAILS` only, no request button) | owner |
 | LadWani | `/ladwani/` | `approval`, **two steps** | member, karta, operator, admin |
-| Education | `/edu/` | `approval` | parent, student, teacher, school_admin, admin |
+| Education | `/edu/` | `approval` | parent, student, teacher, school_admin, paper_setter, officer, admin |
 | TaskList | `/tasklist/` (`/tasks/` redirects) | `approval` | viewer, editor, owner |
 
 - A grant is a row in `project_access` (`user_id` = the hub user's id as text, `status` `active` / `revoked`).
@@ -83,3 +83,27 @@ on it), else creates one; it applies the role from the header; it signs that loc
 with a **confirmed** email, find or create the hub user with that email and create the `project_access` row for
 the role the account already holds, so nobody loses access on day one. Accounts with no confirmed email,
 reserved addresses and roles with no hub equivalent are listed in the report and left alone.
+
+## 5. School sign-ins and invitations (D-053)
+
+**The hub asks Education.** `POST <EDU_ORIGIN>/hub/school-sign-in` `{login, password}` and `/hub/invitation` `{token, email}`,
+JSON, server to server. Each carries `X-Bkesari-Call-Ts` (Unix seconds, within 60 s) and `X-Bkesari-Call-Sig`: base64url
+HMAC-SHA256, key `HUB_PROXY_SECRET`, over `bkesari-call-v1\n<path>\n<ts>\n<sha256 of the body, hex>`. Anything else is 404. Education
+answers `{ok: true, name}` or `{ok: true, role, school}`, else `{ok: false, reason}`; it changes nothing. If it cannot be asked, sign-in says so (503).
+
+**The account.** Its hub address is `<login>@students.bkesari.com`: a domain that receives no mail and that nobody can register, ask a
+code for, reset or put on an account, at the hub or in Education. The gate lets it into `edu` only, as `student`. Education links it by
+that address (never making an account) and keeps `LimitSchoolMadeAccounts` on it. Tries in 15 minutes: 10 per sign-in name, 60 per address
+(a class shares one).
+
+**What Education tells the hub**, in response headers the gate removes before the browser sees them:
+
+| Header | Meaning |
+|---|---|
+| `X-Bkesari-School-End: <hub id>,…` | these passwords changed (by the school or the student): those people's hub sessions end, except the one that asked |
+| `X-Bkesari-School-Own: <base64url email>` | this student confirmed an email of their own: their bkesari ID becomes that email, with the same access. If that email already has a bkesari ID, that one gets the access and the school's one closes |
+
+Both touch only accounts on the students' domain.
+
+**An invitation.** `/edu/invitations/<token>`, opened by someone signed in with no access to Education, leads to `/access/invitation/<token>`. It gives
+nothing until they press Continue; then `project_access` gets the invited role with `approved_by` "invitation from <school>", and `audit_log` a `school-grant`.

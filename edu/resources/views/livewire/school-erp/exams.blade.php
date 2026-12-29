@@ -9,15 +9,20 @@ use App\Services\SchoolExamService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 
-/** A school's own exams this year, and corrections waiting for the management. */
+/** A school's own exams, this year's or an earlier one's, and corrections waiting for the management. */
 new #[Layout('layouts.app')] class extends Component
 {
     use ClearsOldErrors;
 
     #[Locked]
     public School $school;
+
+    /** '' is this year; else a row of school_years. */
+    #[Url]
+    public string $year = '';
 
     public string $examClass = '';
 
@@ -53,11 +58,15 @@ new #[Layout('layouts.app')] class extends Component
 
     public function with(SchoolErpAccess $access): array
     {
-        $classes = $access->classesFor(Auth::user(), $this->school->id)->get()->sort(fn ($a, $b): int => strnatcasecmp($a->label(), $b->label()))->values();
+        $years = $access->yearsFor(Auth::user(), $this->school->id);
+        $year = $years->firstWhere('id', (int) $this->year) ?? $years->first();
+        $classes = $access->classesFor(Auth::user(), $this->school->id, $year?->id)->get()->sort(fn ($a, $b): int => strnatcasecmp($a->label(), $b->label()))->values();
         $manages = $access->manages(Auth::user(), $this->school->id);
 
         return [
             'manages' => $manages,
+            'years' => $years,
+            'shownYear' => $year,
             'classes' => $classes,
             'exams' => SchoolExam::whereIn('school_class_id', $classes->modelKeys())->with('schoolClass')
                 ->withCount(['papers', 'papers as sent_count' => fn ($q) => $q->where('status', 'sent')])->orderBy('status')->orderByDesc('id')->get(),
@@ -98,9 +107,19 @@ new #[Layout('layouts.app')] class extends Component
         @endif
 
         <div class="bg-white rounded-lg shadow p-6 overflow-x-auto">
-            <h3 class="font-semibold text-gray-900 mb-4">Exams this year</h3>
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h3 class="font-semibold text-gray-900">{{ $shownYear ? 'Exams in '.$shownYear->name : 'Exams' }}</h3>
+                @if ($years->count() > 1)
+                    <div class="flex items-center gap-2">
+                        <label for="year" class="text-sm font-medium text-gray-700">School year</label>
+                        <select wire:model.live="year" id="year" class="rounded border-gray-300 text-sm">
+                            @foreach ($years as $y) <option value="{{ $y->is_current ? '' : $y->id }}">{{ $y->name }}</option> @endforeach
+                        </select>
+                    </div>
+                @endif
+            </div>
             @if ($exams->isEmpty())
-                <p class="text-sm text-gray-600">No school exams yet.</p>
+                <p class="text-sm text-gray-600">{{ $shownYear?->is_current === false ? 'No school exams in this year.' : 'No school exams yet.' }}</p>
             @else
                 <table class="w-full text-sm text-left">
                     <thead class="text-gray-600 border-b"><tr>@foreach (['Exam', 'Class', 'Subjects sent', 'Status'] as $h) <th scope="col" class="py-2 pr-4">{{ $h }}</th> @endforeach</tr></thead>
@@ -118,7 +137,7 @@ new #[Layout('layouts.app')] class extends Component
             @endif
         </div>
 
-        @if ($manages)
+        @if ($manages && $shownYear?->is_current !== false)
             <form wire:submit="add" class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h3 class="font-semibold text-gray-900">Add an exam</h3>
                 <div class="grid sm:grid-cols-2 gap-4">

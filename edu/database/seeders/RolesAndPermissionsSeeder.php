@@ -87,9 +87,14 @@ class RolesAndPermissionsSeeder extends Seeder
             // Spec section 6 role 10 — receives and tracks mandatory-reporting
             // escalations and cannot be bypassed on safeguarding cases.
             'child_safety_officer' => ['handle-safeguarding-cases'],
+            // Writes the exam papers for every school, and sees no child's marks.
+            'paper_setter' => [],
             'district_officer' => ['review-district-complaints', 'access-protected-identity', 'handle-safeguarding-cases'],
             'state_officer' => ['review-state-complaints', 'access-protected-identity', 'view-national-analytics', 'handle-safeguarding-cases'],
             'national_admin' => ['review-state-complaints', 'access-protected-identity', 'view-audit-logs', 'view-national-analytics', 'handle-safeguarding-cases'],
+            // The fourth authority a complaint can reach, and the copy of every one.
+            // No access-protected-identity: vigilance judges the action, not the person.
+            'vigilance_officer' => [],
             'researcher' => ['view-national-analytics'],
             // Spec section 6 role 17 — owns consent records and data-subject
             // requests under DPDP. Auditing consent is not the same as reading

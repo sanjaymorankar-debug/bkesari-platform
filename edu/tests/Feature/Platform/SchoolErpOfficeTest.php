@@ -115,6 +115,20 @@ class SchoolErpOfficeTest extends TestCase
         }
     }
 
+    public function test_request_headers_do_not_lift_the_limit_on_a_school_made_sign_in(): void
+    {
+        $student = $this->schoolMade();
+        $headers = ['Accept' => 'application/json', 'X-Livewire' => 'true', 'X-Requested-With' => 'XMLHttpRequest'];
+
+        $this->actingAs($student)->get(route('school-erp.student', [$this->school, $student]), $headers)->assertRedirect(route('account.password'));
+
+        $student->forceFill(['password_change_required' => false])->save();
+        foreach ([route('health.show', $student), route('growth.show', $student), route('complaints.create')] as $url) {
+            $this->get($url, $headers)->assertRedirect(route('account.own'));
+        }
+        $this->get(route('school-erp.student', [$this->school, $student]), $headers)->assertOk();
+    }
+
     /** LimitSchoolMadeAccounts lets an unnamed address through, so there must be none. */
     public function test_every_page_behind_sign_in_has_a_name(): void
     {

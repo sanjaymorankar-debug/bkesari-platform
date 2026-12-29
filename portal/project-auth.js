@@ -29,6 +29,7 @@ const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const builtin = require('./builtin-admins');
+const { schoolLogin, isSchoolEmail, emailFor } = require('./school-accounts');
 
 const SESSION_DAYS = 30;
 const OTP_MINUTES = 10;
@@ -109,6 +110,7 @@ class AuthError extends Error {
  * @param o.usernames  accounts may have a user ID (the users table has a `username` column) and sign in with it
  * @param o.registration  { table, confirmPath }: people may register with a user ID, email and password; the
  *                        account is made only when the emailed link is opened and the password typed again
+ * @param o.schoolAccounts  portal/school-accounts.js: students may sign in with the name and password their school gave them
  * @param o.resetPath  where the "reset your password" link leads (default <base>/reset-password)
  * @param o.resolveSession  async (req) => { user, sessionId: null, csrf } | null: a session established elsewhere
  * @param o.accountLinks  [{ label, href }] for the shell's account menu; a label is a string or { en, mr, hi },
@@ -308,7 +310,8 @@ function createProjectAuth(o) {
   function readUsername(value) {
     const n = normalizeUsername(value);
     if (!n) throw new AuthError(400, 'username', 'Choose a user ID of 4 to 30 letters, numbers, dots, dashes or underscores, starting with a letter.');
-    if (RESERVED_USERNAMES.has(n)) throw new AuthError(409, 'username_taken', 'That user ID is not available. Choose another.');
+    // One shaped like a school sign-in ("a12.s5") would be asked of that school instead.
+    if (RESERVED_USERNAMES.has(n) || schoolLogin(n)) throw new AuthError(409, 'username_taken', 'That user ID is not available. Choose another.');
     return n;
   }
   const findByMobile = (mobile) => db.get(`SELECT * FROM ${T.users} WHERE mobile = $1`, [mobile]);
@@ -326,7 +329,7 @@ function createProjectAuth(o) {
     ? builtin.parseHash((builtinAdmins.env || process.env).BUILTIN_ADMIN_PASSWORD_HASH) : null;
   const reservedEmail = (email) => Boolean(email) && builtin.isReservedEmail(email);
   const refuseReserved = (email) => {
-    if (reservedEmail(email)) throw new AuthError(400, 'reserved', 'This email address is reserved.');
+    if (reservedEmail(email) || isSchoolEmail(email)) throw new AuthError(400, 'reserved', 'This email address is reserved.');
   };
   const isBuiltinAccount = (u) => Boolean(u && reservedEmail(u.email));
 
@@ -407,11 +410,53 @@ function createProjectAuth(o) {
     res.json({ user: publicUser(user), csrf });
   }
 
+  /** The hub row for a school sign-in whose password Education has just accepted. */
+  async function schoolUser(login, displayName) {
+    const email = emailFor(login);
+    const nm = String(displayName || '').trim().slice(0, 120) || login;
+    return db.tx(async (q) => {
+      // A row nobody confirmed was put there by someone else, before these addresses were
+      // reserved: its sessions, password and mobile open nothing any more.
+      const prior = await q.get(`SELECT id FROM ${T.users} WHERE lower(email) = $1 AND NOT email_verified FOR UPDATE`, [email]);
+      if (prior) {
+        await q.run(`DELETE FROM ${T.sessions} WHERE user_id = $1`, [prior.id]);
+        await q.run(`UPDATE ${T.users} SET password_hash = NULL, mobile = NULL, mobile_verified = FALSE WHERE id = $1`, [prior.id]);
+      }
+      return q.get(`INSERT INTO ${T.users} (email, name, email_verified) VALUES ($1,$2,TRUE)
+        ON CONFLICT (lower(email)) WHERE email IS NOT NULL
+        DO UPDATE SET name = EXCLUDED.name, email_verified = TRUE RETURNING *`, [email, nm]);
+    });
+  }
+
+  async function schoolSignIn(req, res, login, password) {
+    if (!password) throw new AuthError(400, 'password', 'Enter your password.');
+    // Counted before the password is checked, as for everyone else.
+    await limit(`signin:ip:${clientIp(req)}`, 60, 15 * 60); // a whole class can share one address
+    await limit(`signin:id:school:${login}`, 10, 15 * 60);
+    const answer = await o.schoolAccounts.checkPassword(login, password);
+    if (!answer) throw new AuthError(503, 'education', 'School sign-ins are not working right now. Please try again in a few minutes.');
+    if (!answer.ok) {
+      await audit(null, emailFor(login), 'sign-in-failed', `school: ${answer.reason}`, req);
+      throw answer.reason === 'school'
+        ? new AuthError(403, 'school', 'Your school is not verified yet, so its sign-ins do not work. Please ask your school.')
+        : new AuthError(401, 'credentials', 'That sign-in name and password do not match. Your school can give you a new password.');
+    }
+    const user = await schoolUser(login, answer.name);
+    if (user.status !== 'active') throw new AuthError(403, 'status', 'This account is suspended.');
+    if (o.onSchoolSignIn) await o.onSchoolSignIn(user);
+    const prior = await currentSession(req);
+    if (prior && prior.sessionId) await db.run(`DELETE FROM ${T.sessions} WHERE id = $1`, [prior.sessionId]);
+    const csrf = await startSession(req, res, user, 'school');
+    res.json({ user: publicUser(user), csrf });
+  }
+
   router.post('/sign-in', wrap(async (req, res) => {
     if (!methods.includes('password')) throw new AuthError(404, 'method', 'Password sign-in is not offered here.');
     const { identifier, password } = req.body || {};
     const username = builtinAdmins ? builtin.normalizeUsername(identifier) : null;
     if (username) return builtinSignIn(req, res, username, password);
+    const login = o.schoolAccounts ? schoolLogin(identifier) : null;
+    if (login) return schoolSignIn(req, res, login, password);
     const email = normalizeEmail(identifier);
     const mobile = email ? null : normalizeMobile(identifier);
     const userId = usernames && !email && !mobile ? normalizeUsername(identifier) : null;
@@ -753,6 +798,7 @@ function createProjectAuth(o) {
     if (isBuiltinAccount(req.user) && (body.newPassword !== undefined || body.email !== undefined)) {
       throw new AuthError(403, 'builtin', 'A built-in administrator\'s password is set on the server (BUILTIN_ADMIN_PASSWORD_HASH), not here.');
     }
+    if (isSchoolEmail(req.user.email)) throw new AuthError(403, 'school', 'Your school made this sign-in. Change your password in Education.');
     // A session from elsewhere (the hub admin opened with a bkesari ID) has no row in this users table.
     if (req.session.external) throw new AuthError(403, 'external', 'Change this in your bkesari account.');
     const sets = [];
@@ -812,6 +858,8 @@ function createProjectAuth(o) {
   function mount(app, at = `${base}/api/auth`) { app.use(at, router); }
 
   return {
+    /** Reads the session again on this request (after the account behind it changed). */
+    forget: (req) => { delete req[`__auth_${key}`]; },
     mount, router, requireUser, csrfGuard, checkCsrf, currentSession, publicUser, audit, limit, tables: T, readCookie,
     startSession, clientIp, plainLocal, origin, pendingRegistration,
     setCookie: (req, res, v, opt) => setCookie(req, res, v, opt),

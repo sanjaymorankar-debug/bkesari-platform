@@ -11,6 +11,7 @@ use App\Models\StudentSchoolRelationship;
 use App\Models\User;
 use App\Rules\NotReservedEmail;
 use App\Services\AttendanceService;
+use App\Services\ExamAccessService;
 use App\Services\SchoolErpAccess;
 use App\Services\SchoolExamService;
 use App\Services\StudentAccountService;
@@ -117,6 +118,8 @@ new #[Layout('layouts.app')] class extends Component
             'canAsk' => $class && $access->isGuardianAt(Auth::user(), $this->student->id, $this->school->id),
             'leave' => $seesLeave ? StudentLeaveRequest::where('school_id', $this->school->id)->where('student_user_id', $this->student->id)->orderByDesc('from_day')->limit(20)->get() : null,
             'cards' => $exams->cardsOf($this->student->id, $this->school->id),
+            'online' => app(ExamAccessService::class)->attemptsInSchools([$this->school->id])->where('student_user_id', $this->student->id)
+                ->whereNotNull('submitted_at')->with('exam')->latest('submitted_at')->paginate(10, pageName: 'online'),
         ];
     }
 }; ?>
@@ -134,6 +137,7 @@ new #[Layout('layouts.app')] class extends Component
         <div class="bg-white rounded-lg shadow p-6">
             <p class="text-sm text-gray-600">{{ $school->name }}. {{ $schoolClass ? 'Class '.$schoolClass->label() : 'Not in a class now' }}.@if ($admissionNo) Admission number {{ $admissionNo }}.@endif</p>
             @if ($schoolClass) <p class="text-sm mt-2"><a href="{{ route('school-erp.timetable', ['school' => $school, 'class' => $schoolClass->id]) }}" wire:navigate class="text-indigo-600 hover:underline">Timetable</a> · <a href="{{ route('school-erp.notices', $school) }}" wire:navigate class="text-indigo-600 hover:underline">Notices</a></p> @endif
+            <p class="text-sm mt-2"><a href="{{ route('school-erp.student-progress', [$school, $student]) }}" wire:navigate class="text-indigo-600 hover:underline">Progress by subject and topic</a> · <a href="{{ route('school-erp.history', $student) }}" wire:navigate class="text-indigo-600 hover:underline">History, class by class</a></p>
             <h3 class="font-semibold text-gray-900 mt-4 mb-1">Attendance this year</h3>
             @if ($summary['percent'] === null)
                 <p class="text-sm text-gray-600">No attendance taken yet.</p>
@@ -173,6 +177,17 @@ new #[Layout('layouts.app')] class extends Component
                 <p class="text-sm text-gray-600">No school results are published yet.</p>
             @endforelse
         </div>
+
+        @if ($online->isNotEmpty())
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="font-semibold text-gray-900 mb-4">Online exams and topic papers</h3>
+                @foreach ($online as $a)
+                    <p wire:key="online-{{ $a->id }}" class="flex flex-wrap justify-between gap-3 text-sm py-2 border-b last:border-0"><a href="{{ route('competitive-exams.result', $a) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $a->exam->title }}</a>
+                        <span class="text-gray-700">{{ (float) $a->marks_awarded }} of {{ (float) $a->marks_available }} marks ({{ $a->percentage() }}%), {{ $a->submitted_at->timezone('Asia/Kolkata')->format('j M Y') }}</span></p>
+                @endforeach
+                <div class="mt-4">{{ $online->links() }}</div>
+            </div>
+        @endif
 
         @if ($leave !== null)
             <div id="leave" class="bg-white rounded-lg shadow p-6 space-y-4">

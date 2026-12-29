@@ -8,6 +8,7 @@ use App\Models\ParentSchoolRelationship;
 use App\Models\School;
 use App\Models\StudentSchoolRelationship;
 use App\Services\AIAssistService;
+use App\Services\ComplaintRouteService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -25,6 +26,12 @@ new #[Layout('layouts.app')] class extends Component
     public string $description = '';
     public string $severity = 'medium';
     public $evidenceFile = null;
+
+    /** Straight to the authorities, with nothing shown to the school. */
+    public bool $hideFromSchool = false;
+
+    /** They have seen that it may show who they are, and send it anyway. */
+    public bool $sendAsItIs = false;
 
     public ?int $suggestedCategoryId = null;
     public ?string $suggestedCategoryName = null;
@@ -107,6 +114,10 @@ new #[Layout('layouts.app')] class extends Component
 
         abort_unless($role !== null, 403, 'You must be a verified parent or student of this school to submit a complaint.');
 
+        if (! $this->sendAsItIs) {
+            ComplaintRouteService::refuseIfItGivesAway(Auth::user(), $validated['subject']."\n".$validated['description'], 'description');
+        }
+
         $category = ComplaintCategory::findOrFail($validated['complaintCategoryId']);
         $anonymousRef = Auth::user()->anonymousRefFor($school, $role);
 
@@ -122,6 +133,7 @@ new #[Layout('layouts.app')] class extends Component
             'severity' => $validated['severity'],
             'status' => 'submitted',
             'is_child_safety_flag' => $category->is_child_safety,
+            'hidden_from_school' => $this->hideFromSchool,
         ]);
 
         $complaint->statusHistory()->create([
@@ -153,6 +165,8 @@ new #[Layout('layouts.app')] class extends Component
             ]);
         }
 
+        app(ComplaintRouteService::class)->open($complaint);
+
         $this->redirect(route('complaints.show', $complaint), navigate: true);
     }
 
@@ -179,9 +193,10 @@ new #[Layout('layouts.app')] class extends Component
     <div class="py-8 max-w-2xl mx-auto sm:px-6 lg:px-8">
         <div class="bg-white rounded-lg shadow p-6">
             <p class="text-sm text-gray-500 mb-6">
-                Your report goes to the school and, if needed, government officers as
-                <strong>Anonymous Verified {{ ucfirst(Auth::user()->hasRole('student') ? 'Student' : 'Parent') }}</strong> —
-                your name, phone and email are never shown to the school.
+                Your report goes to the district education officer, with a copy to the central vigilance officer, as
+                <strong>Anonymous Verified {{ ucfirst(Auth::user()->hasRole('student') ? 'Student' : 'Parent') }}</strong>.
+                Your name, phone and email are not shown to them or to the school. If an authority does not act in time,
+                it moves up to the next one: {{ implode(', ', ComplaintRouteService::LEVELS) }}.
             </p>
 
             <form wire:submit="submit" class="space-y-4">
@@ -273,6 +288,11 @@ new #[Layout('layouts.app')] class extends Component
                     <div wire:loading wire:target="evidenceFile" class="text-xs text-gray-400 mt-1">Uploading...</div>
                     <x-input-error :messages="$errors->get('evidenceFile')" class="mt-2" />
                 </div>
+
+                <label class="flex items-start gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="hideFromSchool" class="mt-0.5 rounded border-gray-300"> <span><strong>Do not show this to the school.</strong> Only the authorities see it. Leave this empty if the school should also have the chance to answer.</span></label>
+                @if ($errors->has('description'))
+                    <label class="flex items-start gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="sendAsItIs" class="mt-0.5 rounded border-gray-300"> <span>Send it as it is. I know the authorities, and the school if it is shown to them, may see who I am.</span></label>
+                @endif
 
                 <x-primary-button>Submit Complaint</x-primary-button>
             </form>

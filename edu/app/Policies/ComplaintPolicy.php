@@ -20,7 +20,7 @@ class ComplaintPolicy
         }
 
         if ($user->hasRole('school_admin')) {
-            return $user->schoolStaffAssignments()->where('school_id', $complaint->school_id)->exists();
+            return ! $complaint->hidden_from_school && $user->schoolStaffAssignments()->where('school_id', $complaint->school_id)->exists();
         }
 
         if ($user->hasRole('district_officer')) {
@@ -33,7 +33,7 @@ class ComplaintPolicy
                 ->where('level', 'state')->where('state_id', $complaint->state_id)->exists();
         }
 
-        return $user->hasAnyRole(['national_admin', 'system_admin']);
+        return $user->hasAnyRole(['national_admin', 'vigilance_officer', 'system_admin']);
     }
 
     /**
@@ -54,7 +54,7 @@ class ComplaintPolicy
             return false;
         }
 
-        if ($this->ownsComplaint($user, $complaint)) {
+        if ($this->ownsComplaint($user, $complaint) || $complaint->hidden_from_school) {
             return false;
         }
 
@@ -84,7 +84,7 @@ class ComplaintPolicy
                 ->where('level', 'state')->where('state_id', $complaint->state_id)->exists();
         }
 
-        return $user->hasAnyRole(['national_admin', 'system_admin']);
+        return $user->hasAnyRole(['national_admin', 'vigilance_officer', 'system_admin']);
     }
 
     public function confirmResolution(User $user, Complaint $complaint): bool

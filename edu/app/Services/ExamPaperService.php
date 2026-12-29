@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CompetitiveExam;
 use App\Models\ExamQuestion;
 use App\Models\ExamQuestionOption;
+use App\Models\ExamTopic;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -31,9 +32,9 @@ class ExamPaperService
             $exam = $this->lockDraft($exam);
 
             if ($questionId === null) {
-                if ($exam->questions()->count() >= CompetitiveExam::QUESTIONS_PER_EXAM) {
+                if ($exam->questions()->count() >= $exam->room()) {
                     throw ValidationException::withMessages([
-                        'questionText' => 'This paper already has '.CompetitiveExam::QUESTIONS_PER_EXAM.' questions.',
+                        'questionText' => 'This paper already has '.$exam->room().' questions.',
                     ]);
                 }
 
@@ -45,7 +46,9 @@ class ExamPaperService
                 $model = $exam->questions()->findOrFail($questionId);
             }
 
-            $model->fill($question)->save();
+            // Every question of a short paper is on its topic.
+            $about = $exam->isShort() && $exam->topic ? ['subject' => $exam->topic->subject, 'topic' => $exam->topic->name] : [];
+            $model->fill([...$question, ...$about])->save();
             $model->options()->delete();
 
             foreach (array_values($options) as $i => $option) {
@@ -79,22 +82,77 @@ class ExamPaperService
             $locked = $this->lockDraft($exam);
             $count = $locked->questions()->count();
 
-            if ($count !== CompetitiveExam::QUESTIONS_PER_EXAM) {
+            if (! $locked->hasEnoughQuestions($count)) {
                 throw ValidationException::withMessages([
-                    'publish' => 'A paper needs exactly '.CompetitiveExam::QUESTIONS_PER_EXAM." questions. This one has {$count}.",
+                    'publish' => ($locked->isShort() ? 'A short paper needs from '.implode(' to ', CompetitiveExam::TOPIC_QUESTIONS) : 'A paper needs exactly '.CompetitiveExam::QUESTIONS_PER_EXAM)." questions. This one has {$count}.",
                 ]);
+            }
+
+            if ($locked->isShort() && $locked->exam_topic_id === null) {
+                throw ValidationException::withMessages(['publish' => 'The topic of this paper has been removed, so no class can get it.']);
             }
 
             $locked->update(['status' => 'published', 'published_at' => now()]);
         });
 
         $exam->refresh();
+
+        // Classes that completed the topic while there was no paper on it.
+        if ($exam->isShort()) {
+            app(ClassTopicService::class)->giveToWaiting($exam->topic);
+        }
+    }
+
+    /** A new short paper on a topic, empty and a draft. */
+    public function startShort(ExamTopic $topic, User $setter): CompetitiveExam
+    {
+        return CompetitiveExam::create([
+            'kind' => 'topic', 'exam_topic_id' => $topic->id, 'title' => mb_substr($topic->name.': short paper', 0, 150),
+            'standard' => $topic->standard, 'duration_minutes' => 15, 'created_by_user_id' => $setter->id,
+        ]);
+    }
+
+    /**
+     * Adds questions on the paper's topic from the platform's other papers of
+     * the same standard, for the setter to read and change.
+     *
+     * @return int how many were added
+     */
+    public function fillFromPapers(CompetitiveExam $exam, int $wanted): int
+    {
+        return DB::transaction(function () use ($exam, $wanted): int {
+            $exam = $this->lockDraft($exam);
+            abort_unless($exam->isShort() && $exam->topic !== null, 422);
+
+            $found = ExamQuestion::where('subject', $exam->topic->subject)->where('topic', $exam->topic->name)
+                ->whereNotIn('question_text', $exam->questions()->select('question_text')->reorder())
+                ->whereHas('exam', fn ($q) => $q->whereNull('school_id')->where('standard', $exam->standard)->whereKeyNot($exam->id))
+                ->with('options')->inRandomOrder()->limit(200)->get()->unique('question_text')
+                ->take(min($wanted, $exam->room() - $exam->questions()->count()));
+            $next = (int) $exam->questions()->max('position');
+
+            foreach ($found as $question) {
+                $copy = $question->replicate(['competitive_exam_id', 'position'])->fill(['competitive_exam_id' => $exam->id, 'position' => ++$next]);
+                $copy->save();
+                $copy->options()->createMany($question->options->map(fn (ExamQuestionOption $o): array => $o->only(['position', 'option_text', 'is_correct', 'marks']))->all());
+            }
+
+            return $found->count();
+        });
     }
 
     public function returnToDraft(CompetitiveExam $exam): void
     {
         DB::transaction(function () use ($exam): void {
             $locked = CompetitiveExam::whereKey($exam->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->isFromBank()) {
+                throw ValidationException::withMessages(['publish' => 'This paper has no questions of its own. Change its questions in the question bank.']);
+            }
+
+            if ($locked->isShort() && $locked->classSettings()->exists()) {
+                throw ValidationException::withMessages(['publish' => 'A class has already been given this paper, so it can no longer be changed. Write another one on the topic.']);
+            }
 
             if ($locked->attempts()->exists()) {
                 throw ValidationException::withMessages([
@@ -119,6 +177,8 @@ class ExamPaperService
         return DB::transaction(function () use ($source, $schoolId, $setter): CompetitiveExam {
             $copy = CompetitiveExam::create([
                 'school_id' => $schoolId,
+                'kind' => $source->kind,
+                'exam_topic_id' => $source->exam_topic_id,
                 'title' => mb_substr($source->title, 0, 143).' (copy)',
                 'standard' => $source->standard,
                 'duration_minutes' => $source->duration_minutes,
@@ -134,6 +194,7 @@ class ExamPaperService
                     'answer_type' => $q->answer_type,
                     'question_text' => $q->question_text,
                     'explanation' => $q->explanation,
+                    'difficulty' => $q->difficulty,
                     'options' => $q->options->map(fn (ExamQuestionOption $o): array => [
                         'text' => $o->option_text,
                         'is_correct' => $o->is_correct,
@@ -165,6 +226,7 @@ class ExamPaperService
                 'answer_type' => $q['answer_type'],
                 'question_text' => $q['question_text'],
                 'explanation' => $q['explanation'] ?? null,
+                'difficulty' => $q['difficulty'] ?? DifficultyEngine::START,
                 'created_at' => $now,
                 'updated_at' => $now,
             ], $chunk, array_keys($chunk)));

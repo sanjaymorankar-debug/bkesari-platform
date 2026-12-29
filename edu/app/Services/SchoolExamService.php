@@ -84,6 +84,20 @@ class SchoolExamService
         return $class->enrolments()->with('student:id,name')->whereNull('ended_on')->orderBy('roll_no')->get();
     }
 
+    /**
+     * Whom an exam is about. Once it is published that is also everyone with a
+     * report card from it, wherever they have moved since.
+     *
+     * @return Collection<int, ClassEnrolment>
+     */
+    public function roster(SchoolExam $exam): Collection
+    {
+        return ! $exam->isPublished() ? $this->students($exam->schoolClass)
+            : $exam->schoolClass->enrolments()->with('student:id,name')
+                ->where(fn ($q) => $q->whereNull('ended_on')->orWhereIn('student_user_id', $exam->reportCards()->select('student_user_id')))
+                ->orderByDesc('id')->get()->unique('student_user_id')->sortBy('roll_no')->values();
+    }
+
     public function canEnter(User $user, SchoolExamPaper $paper): bool
     {
         return $this->access->teachesSubject($user, $paper->exam->schoolClass, $paper->school_subject_id);
@@ -305,7 +319,7 @@ class SchoolExamService
     {
         return SchoolReportCard::where('student_user_id', $studentUserId)
             ->whereHas('exam.schoolClass', fn ($q) => $q->where('school_id', $schoolId))
-            ->with('exam:id,name')->orderByDesc('version')->get()->unique('school_exam_id')->sortByDesc('id')->values();
+            ->with('exam:id,name,school_class_id,published_at')->orderByDesc('version')->get()->unique('school_exam_id')->sortByDesc('id')->values();
     }
 
     /** How many students in the class have a part missing in this paper. */

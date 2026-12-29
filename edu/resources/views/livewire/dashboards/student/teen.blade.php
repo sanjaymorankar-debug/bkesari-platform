@@ -38,6 +38,6 @@
         <a href="{{ route('school-erp.report-card', $card) }}" wire:navigate class="look-go look-go--hot"><x-edu-icon name="atip" /><span><strong>{{ __(':exam results are out', ['exam' => $card->exam->name]) }}</strong>{{ __('See your report card') }}</span><x-edu-icon name="arrow-right" /></a>
     @endif
     @foreach ($papers as $paper)
-        <a href="{{ route('competitive-exams.index') }}" wire:navigate class="look-go"><x-edu-icon name="pencil" /><span><strong>{{ $paper->title }}</strong>{{ __('A practice paper, when you are ready') }}</span><x-edu-icon name="arrow-right" /></a>
+        <a href="{{ route('competitive-exams.index') }}" wire:navigate class="look-go"><x-edu-icon name="pencil" /><span><strong>{{ $paper->title }}</strong>{{ $paper->isShort() ? __('A short paper on what you learned') : __('A practice paper, when you are ready') }}</span><x-edu-icon name="arrow-right" /></a>
     @endforeach
 </div>

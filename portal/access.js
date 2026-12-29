@@ -21,7 +21,9 @@
 
 const crypto = require('crypto');
 const express = require('express');
+const { normalizeEmail } = require('./project-auth');
 const { isReservedEmail } = require('./builtin-admins');
+const { isSchoolEmail } = require('./school-accounts');
 
 const DECLINE_COOLDOWN_HOURS = 24;
 const TILE_TO_PROJECT = { education: 'edu' };
@@ -93,7 +95,7 @@ class AccessError extends Error {
  * @param pages     portal/hub-pages.js (layout, t, langOf)
  * @param envName   (req) => tier
  */
-function createAccess({ db, id, env = process.env, notify = {}, log = console, pages, envName = () => 'prod' }) {
+function createAccess({ db, id, env = process.env, notify = {}, log = console, pages, schoolAccounts = null, envName = () => 'prod' }) {
   const secret = () => String(env.HUB_PROXY_SECRET || '').trim();
   const adminNotify = () => [...new Set([...id.ownerEmails, ...String(env.HUB_ADMIN_NOTIFY_EMAILS || '').split(/[\s,]+/).map((e) => e.trim().toLowerCase()).filter(Boolean)])];
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -113,7 +115,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
       .catch((err) => log.error('access audit failed:', err.message));
 
   function mail(to, subject, text) {
-    if (!notify.mail || !to) return;
+    if (!notify.mail || !to || isSchoolEmail(to)) return; // a school sign-in's address receives no mail
     Promise.resolve(notify.mail(to, subject, text)).catch((err) => log.error(`access email to ${String(to).replace(/^(.).*@/, '$1***@')} failed:`, err.message));
   }
   const siteOrigin = (req) => (req ? id.auth.origin(req) : 'https://bkesari.com');
@@ -124,6 +126,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
     if (!project) return null;
     if (user.role === 'owner') return { role: topRole(project), project_key: key, owner: true, project_state: 'verified' };
     if (project.visibility === 'owner') return null;
+    if (isSchoolEmail(user.email) && key !== 'edu') return null; // a school opens Education, nothing else (D-053)
     return db.get("SELECT * FROM project_access WHERE user_id = $1 AND project_key = $2 AND status = 'active'", [String(user.id), key]);
   }
 
@@ -138,6 +141,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
       if (p.visibility === 'owner') return user && user.role === 'owner' ? { ...base, state: 'approved', role: topRole(p) } : { ...base, state: 'hidden' };
       if (!user) return { ...base, state: 'signin' };
       if (user.role === 'owner') return { ...base, state: 'approved', role: topRole(p), owner: true };
+      if (isSchoolEmail(user.email) && p.key !== 'edu') return { ...base, state: 'hidden' };
       const grant = grants.find((g) => g.project_key === p.key);
       const mine = requests.filter((r) => r.project_key === p.key);
       const pending = mine.find((r) => r.status === 'pending');
@@ -159,6 +163,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
   async function requestAccess(user, key, role, note, req) {
     // The admin decides on the address shown in the request: it must be the person's own, confirmed.
     if (!user.email || !user.email_verified) throw new AccessError(403, 'unconfirmed', 'Confirm your email address before asking for a project.');
+    if (isSchoolEmail(user.email)) throw new AccessError(403, 'school', 'A sign-in your school made opens Education only.');
     const project = await projectByKey(key);
     if (!project || project.visibility !== 'approval') throw new AccessError(404, 'project', 'There is no such project to ask for.');
     if (!rolesOf(project).includes(role)) throw new AccessError(400, 'role', 'Choose one of the roles offered.');
@@ -242,6 +247,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
     if (!g) throw new AccessError(404, 'grant', 'No such active access.');
     const project = await projectByKey(g.project_key);
     if (!rolesOf(project).includes(role)) throw new AccessError(400, 'role', 'Unknown role for this project.');
+    schoolRoleOnly(g.email, g.project_key, role);
     await db.run('UPDATE project_access SET role = $2, updated_at = now() WHERE id = $1', [g.id, role]);
     await audit(admin.email, 'change-role', `${g.project_key}:${g.email}`, `${g.role} -> ${role}`);
     return { ...g, role };
@@ -253,6 +259,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
     const project = await projectByKey(key);
     if (!project || project.visibility !== 'approval') throw new AccessError(404, 'project', 'Only projects that need approval can be granted.');
     if (!rolesOf(project).includes(role)) throw new AccessError(400, 'role', 'Unknown role for this project.');
+    schoolRoleOnly(user.email, key, role);
     const g = await db.get(`INSERT INTO project_access (user_id, email, project_key, role, status, approved_by, approved_at, project_state, updated_at)
       VALUES ($1,$2,$3,$4,'active',$5, now(), $6, now())
       ON CONFLICT (user_id, project_key) DO UPDATE SET role = EXCLUDED.role, status = 'active', approved_by = EXCLUDED.approved_by, approved_at = now(),
@@ -264,6 +271,101 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
     await audit(admin.email, 'grant', `${key}:${user.email}`, `role ${role}`);
     mail(user.email, `bkesari: access to ${project.name}`, `You can now open ${project.name} as ${role}.\n\nOpen it: ${siteOrigin(req)}${project.path}\n\n— bkesari.com`);
     return g;
+  }
+
+  /** Whoever decides, a sign-in a school made is a student in Education and nothing more. */
+  function schoolRoleOnly(email, key, role) {
+    if (isSchoolEmail(email) && (key !== 'edu' || role !== 'student')) throw new AccessError(403, 'school', 'A sign-in made by a school can only be a student in Education.');
+  }
+
+  /**
+   * Access a verified school gives, in place of the admin's approval (D-053).
+   * Only to someone who has never had any for Education: what the admin
+   * removed stays removed. True when the person may now go in.
+   */
+  async function grantFromSchool(user, role, by) {
+    const made = await db.get(`INSERT INTO project_access (user_id, email, project_key, role, status, approved_by, approved_at, updated_at)
+      VALUES ($1,$2,'edu',$3,'active',$4, now(), now()) ON CONFLICT (user_id, project_key) DO NOTHING RETURNING id`, [String(user.id), String(user.email).toLowerCase(), role, String(by).slice(0, 254)]);
+    if (!made) return Boolean(await activeGrant(user, 'edu'));
+    await db.run(`UPDATE access_requests SET status = 'approved', role_granted = $2, decided_by = $3, decided_at = now() AT TIME ZONE 'utc'
+      WHERE user_id = $1 AND project_key = 'edu' AND status = 'pending'`, [String(user.id), role, String(by).slice(0, 254)]);
+    await audit(by, 'school-grant', `edu:${user.email}`, `role ${role}`);
+    return true;
+  }
+  const grantSchoolStudent = (user) => grantFromSchool(user, 'student', 'school sign-in');
+
+  /** Asks Education about an invitation for this person: { state: 'ok', role, school } or { state: <why not> }. */
+  async function invitationFor(user, token) {
+    if (!schoolAccounts) return { state: 'unavailable' };
+    await id.auth.limit(`invitation:user:${user.id}`, 30, 15 * 60);
+    const r = await schoolAccounts.invitation(token, user.email);
+    if (!r) return { state: 'unavailable' };
+    return r.ok ? { state: 'ok', role: r.role, school: String(r.school || '').slice(0, 200) } : { state: ['email', 'school'].includes(r.reason) ? r.reason : 'unknown' };
+  }
+
+  async function acceptInvitation(user, token) {
+    if (!user.email || !user.email_verified) throw new AccessError(403, 'unconfirmed', 'Confirm your email address first.');
+    const inv = await invitationFor(user, token);
+    if (inv.state !== 'ok') throw new AccessError(inv.state === 'unavailable' ? 503 : 403, 'invitation', inv.state === 'unavailable' ? 'We could not check the invitation right now. Please try again in a few minutes.' : 'This invitation cannot be used. Reload the page to see why.');
+    if (!(await grantFromSchool(user, inv.role, `invitation from ${inv.school}`))) throw new AccessError(403, 'revoked', 'Your access to Education was removed. Ask the bkesari admin.');
+    return inv;
+  }
+
+  /*
+   * What Education says about sign-ins schools made, in a response header the
+   * browser never sees (App\Support\HubNotice):
+   *   X-Bkesari-School-End: 12,15   these passwords changed: end those people's sessions
+   *   X-Bkesari-School-Own: <email> this student confirmed an email of their own (base64url)
+   * Only accounts on the schools' own address domain are ever touched. The
+   * work is remembered by person, so their next request waits for it.
+   */
+  const settling = new Map();
+  function afterResponse(userIds, work) {
+    const p = work().catch((err) => log.error('school account not updated:', err.message)).finally(() => { for (const u of userIds) if (settling.get(u) === p) settling.delete(u); });
+    for (const u of userIds) settling.set(u, p);
+  }
+
+  async function endSchoolSessions(ids, keepSession) {
+    await db.run(`DELETE FROM hub_sessions s USING users u WHERE u.id = s.user_id AND s.user_id = ANY($1::bigint[])
+      AND lower(u.email) LIKE $2 AND s.id IS DISTINCT FROM $3`, [ids, '%@students.bkesari.com', keepSession]);
+  }
+
+  /** The student's account becomes their own: same person, same access, now under their confirmed email. */
+  async function ownEmail(user, email) {
+    const outcome = await db.tx(async (q) => {
+      const me = await q.get('SELECT * FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+      if (!me || !isSchoolEmail(me.email)) return null;
+      await q.run('DELETE FROM hub_sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2', [me.id, user.sessionId]);
+      const other = await q.get('SELECT * FROM users WHERE lower(email) = $1 FOR UPDATE', [email]);
+      if (!other) {
+        await q.run('UPDATE users SET email = $2, email_verified = TRUE WHERE id = $1', [me.id, email]);
+        await q.run("UPDATE project_access SET email = $2, updated_at = now() WHERE user_id = $1", [String(me.id), email]);
+        return { user: { ...me, email } };
+      }
+      // They already have a bkesari ID with that email: that one is theirs from here on.
+      await q.run('DELETE FROM hub_sessions WHERE user_id = $1', [me.id]);
+      // The sign-in name is freed: the school may give the admission number to another child one day.
+      await q.run("UPDATE users SET status = 'deleted', email = $2 WHERE id = $1", [me.id, `retired-${me.id}@students.bkesari.com`]);
+      return { user: other, moved: true };
+    });
+    if (!outcome) return;
+    if (outcome.moved && outcome.user.email_verified) await grantFromSchool(outcome.user, 'student', 'school sign-in');
+    await audit(email, 'school-own-email', `user:${user.email}`, outcome.moved ? 'moved to an existing bkesari ID' : 'kept the same bkesari ID');
+  }
+
+  function captureSchoolNotices(res, user) {
+    const writeHead = res.writeHead;
+    res.writeHead = function patched(...args) {
+      const end = String(res.getHeader('x-bkesari-school-end') || '');
+      const own = String(res.getHeader('x-bkesari-school-own') || '');
+      res.removeHeader('x-bkesari-school-end');
+      res.removeHeader('x-bkesari-school-own');
+      const ids = end.split(',').map(rowId).filter(Boolean).slice(0, 500);
+      const email = own ? normalizeEmail(Buffer.from(own, 'base64url').toString('utf8')) : null;
+      if (email && user.school && !isSchoolEmail(email) && !isReservedEmail(email)) afterResponse([user.id], () => ownEmail(user, email));
+      else if (ids.length) afterResponse(ids, () => endSchoolSessions(ids, user.sessionId));
+      return writeHead.apply(this, args);
+    };
   }
 
   async function setStatus(admin, userId, status) {
@@ -314,7 +416,8 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
       if (exempt && exempt(req.path)) return next();
       const project = await projectByKey(key);
       if (!project || project.visibility === 'open') return next();
-      const user = await id.currentUser(req);
+      let user = await id.currentUser(req);
+      if (user && settling.has(user.id)) { await settling.get(user.id); id.auth.forget(req); user = await id.currentUser(req); }
       res.set('Cache-Control', 'private, no-store');
       if (!user) {
         return wantsJson(req) ? res.status(401).json({ error: 'Sign in required', signIn: `/auth/sign-in?next=${encodeURIComponent(req.originalUrl)}` })
@@ -328,6 +431,8 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
           : res.redirect(302, '/account');
       }
       const g = await activeGrant(user, key);
+      const invited = !g && key === 'edu' && !wantsJson(req) ? /^\/invitations\/([A-Za-z0-9]{20,100})\/?$/.exec(req.path) : null;
+      if (invited) return res.redirect(302, `/access/invitation/${invited[1]}`);
       if (!g) {
         return wantsJson(req) ? res.status(403).json({ error: 'No access to this project', request: `/access/request?project=${key}` })
           : res.redirect(302, `/access/request?project=${encodeURIComponent(key)}`);
@@ -337,6 +442,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
       const headers = identityHeaders(secret(), { project: key, userId: user.id, email: user.email, role: g.role, name: user.name || '' });
       if (headers) Object.assign(req.headers, headers);
       if (project.two_step && !g.owner) captureProjectState(res, g);
+      if (key === 'edu') captureSchoolNotices(res, user);
       return next();
     });
   }
@@ -399,7 +505,7 @@ function createAccess({ db, id, env = process.env, notify = {}, log = console, p
       const key = String(req.query.project || '');
       const list = await statusList(user);
       const s = list.find((p) => p.key === key);
-      if (!s || s.visibility !== 'approval') return res.redirect(302, '/account');
+      if (!s || s.visibility !== 'approval' || s.state === 'hidden' || user.school) return res.redirect(302, '/account');
       if (s.state === 'approved' || s.state === 'awaiting') return res.redirect(302, s.path);
       // Kesari 1.1.0: the project's own icon and accent, the steps the request
       // goes through (LadWani's second, its operators, when it has one), one
@@ -431,6 +537,33 @@ ${s.state === 'revoked' ? `<div class="k-banner k-banner--warning" role="status"
       });
     }));
 
+    // An invitation from a verified school, opened by someone with no access to Education yet (D-053).
+    app.get('/access/invitation/:token', wrap(async (req, res) => {
+      const user = await id.currentUser(req);
+      if (!user) return res.redirect(302, `/auth/sign-in?next=${encodeURIComponent(req.originalUrl)}`);
+      if (!user.email || !user.email_verified) return res.redirect(302, '/account');
+      const token = String(req.params.token);
+      const there = `/edu/invitations/${encodeURIComponent(token)}`;
+      if (await activeGrant(user, 'edu')) return res.redirect(302, there);
+      const removed = await db.get("SELECT 1 AS x FROM project_access WHERE user_id = $1 AND project_key = 'edu'", [String(user.id)]);
+      const inv = removed ? { state: 'removed' } : await invitationFor(user, token);
+      const title = (lang) => t(lang, inv.state === 'ok' ? 'invite.title' : 'invite.cannot', { school: inv.school });
+      send(req, res, {
+        title: `${title(pages.langOf(req))} — bkesari`, csrf: user.csrf, scripts: ['/shared/access.js'], status: inv.state === 'unavailable' ? 503 : 200,
+        body: (lang) => `<div class="hub-narrow" data-project="education">
+${pages.crumbs(lang, 'Education')}
+<div class="hub-req-head">${pages.picon('education', 'k-picon--lg')}<div><h1>${esc(title(lang))}</h1>
+<p class="k-muted">${esc(t(lang, 'invite.as', { email: user.email }))}</p></div></div>
+${inv.state === 'ok' ? `<form class="k-card hub-form" data-invitation="${esc(token)}" data-next="${esc(there)}" novalidate>
+<p>${esc(t(lang, 'invite.lead', { role: pages.roleName(lang, inv.role) }))}</p>
+<p class="k-error" id="iv-err" role="alert"></p>
+<button class="k-btn k-btn--brand k-btn--block" type="submit">${esc(t(lang, 'invite.go'))}</button></form>`
+    : `<div class="k-banner k-banner--warning" role="status"><p>${esc(t(lang, `invite.${inv.state}`))}</p></div>
+<p><a class="k-btn k-btn--secondary" href="/access/request?project=edu">${esc(t(lang, 'access.state.request'))}</a></p>`}
+<p class="hub-req-back"><a class="k-link-arrow" href="/account">${pages.ico('arrow-left')}${esc(t(lang, 'account.title'))}</a></p></div>`,
+      });
+    }));
+
     const api = express.Router();
     api.use(express.json({ limit: '20kb' }), (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
     api.use(id.auth.requireUser, id.auth.csrfGuard);
@@ -440,6 +573,10 @@ ${s.state === 'revoked' ? `<div class="k-banner k-banner--warning" role="status"
       const b = req.body || {};
       const r = await requestAccess(user, String(b.project || ''), String(b.role || ''), b.note, req);
       res.status(201).json({ id: Number(r.id) });
+    }));
+    api.post('/invitation', wrap(async (req, res) => {
+      const inv = await acceptInvitation(await me(req), String((req.body || {}).token || ''));
+      res.status(201).json({ role: inv.role });
     }));
     api.use((err, req, res, next) => {
       if (err instanceof AccessError) return res.status(err.status).json({ error: err.message, code: err.code });
@@ -469,7 +606,7 @@ ${s.state === 'revoked' ? `<div class="k-banner k-banner--warning" role="status"
 ${pages.crumbs(lang, t(lang, 'account.title'))}
 <h1>${esc(t(lang, 'account.title'))}</h1>
 <div class="k-card hub-me">${user.picture ? `<img class="hub-avatar" src="${esc(user.picture)}" alt="" width="56" height="56" referrerpolicy="no-referrer">` : `<span class="k-avatar k-avatar--lg" aria-hidden="true">${esc(initials)}</span>`}
-<p><strong>${esc(user.name || user.email)}</strong><br><span class="k-muted">${esc(user.email)}</span>${user.role !== 'member' ? ` <span class="k-chip k-chip--accent">${esc(pages.roleName(lang, user.role))}</span>` : ''}</p></div>
+<p><strong>${esc(user.name || user.email)}</strong><br><span class="k-muted">${esc(user.school ? user.email.split('@')[0] : user.email)}</span>${user.role !== 'member' ? ` <span class="k-chip k-chip--accent">${esc(pages.roleName(lang, user.role))}</span>` : ''}</p></div>
 <h2 class="hub-h2-sm">${esc(t(lang, 'account.projects'))}</h2>
 <ul class="k-statuslist" role="list">
 ${list.map((p) => `<li class="k-statusrow" data-project="${esc(PROJECT_ICON[p.key] || p.key)}">${pages.picon(PROJECT_ICON[p.key] || p.key)}
@@ -477,7 +614,8 @@ ${list.map((p) => `<li class="k-statusrow" data-project="${esc(PROJECT_ICON[p.ke
 ${p.approvedBy ? `<p>${esc(t(lang, 'account.approvedBy'))}: ${esc(p.approvedBy)} · ${esc(ist(p.approvedAt))}</p>` : (p.owner ? `<p>${esc(t(lang, isReservedEmail(user.email) ? 'account.builtin' : 'account.fullAccess'))}</p>` : '')}${p.reason ? `<p>${esc(p.reason)}</p>` : ''}</div>
 <div class="k-statusrow__action">${action(p)}</div></li>`).join('\n')}
 </ul>
-${isReservedEmail(user.email) ? '' : pages.signInDetails({ lang, user })}
+${user.school ? `<p class="k-muted">${esc(t(lang, 'account.school'))}</p>` : ''}
+${isReservedEmail(user.email) || user.school ? '' : pages.signInDetails({ lang, user })}
 <h2 class="hub-h2-sm">${esc(t(lang, 'account.history'))}</h2>
 ${requests.length ? `<table class="k-table k-table--stack"><thead><tr><th>${esc(t(lang, 'account.when'))}</th><th>${esc(t(lang, 'account.project'))}</th><th>${esc(t(lang, 'access.role'))}</th><th>${esc(t(lang, 'account.status'))}</th></tr></thead><tbody>
 ${requests.map((r) => `<tr><td data-label="${esc(t(lang, 'account.when'))}">${esc(ist(r.created_at))}</td><td data-label="${esc(t(lang, 'account.project'))}">${esc(names[r.project_key] || r.project_key)}</td><td data-label="${esc(t(lang, 'access.role'))}">${esc(pages.roleName(lang, r.role_granted || r.role_wanted))}</td>
@@ -537,7 +675,7 @@ ${reqs.map((r) => {
 <table class="k-table k-table--stack"><thead><tr><th>Person</th><th>Signed in</th><th>Access</th><th>Grant</th><th>Account</th></tr></thead><tbody>
 ${users.map((u) => `<tr data-user="${Number(u.id)}"><td data-label="Person">${esc(u.name || '')}<br><span class="k-small">${esc(u.email)}${u.username ? ` · ${esc(u.username)}` : ''}</span>${u.role !== 'member' ? ` <span class="k-chip">${esc(u.role)}</span>` : ''}</td>
 <td class="k-small" data-label="Signed in">${u.google ? 'Google · ' : ''}${esc(ist(u.last_login_at)) || '—'}</td>
-<td data-label="Access">${u.grants.map((g) => `<div class="k-row k-small" data-grant="${Number(g.id)}">${esc(byKey[g.project_key] ? byKey[g.project_key].name : g.project_key)}: ${g.status === 'active' ? `${byKey[g.project_key] ? roleSelect(byKey[g.project_key], g.role, 'data-grant-role') : esc(g.role)}
+<td data-label="Access">${u.grants.map((g) => `<div class="k-row k-small" data-grant="${Number(g.id)}"${g.approved_by ? ` title="By: ${esc(g.approved_by)}"` : ''}>${esc(byKey[g.project_key] ? byKey[g.project_key].name : g.project_key)}: ${g.status === 'active' ? `${byKey[g.project_key] ? roleSelect(byKey[g.project_key], g.role, 'data-grant-role') : esc(g.role)}
 <button class="k-btn k-btn--sm" type="button" data-change-role>Change</button><button class="k-btn k-btn--sm k-btn--secondary" type="button" data-revoke>Revoke</button>${byKey[g.project_key] && byKey[g.project_key].two_step ? ` <span class="k-chip">${g.project_state === 'verified' ? 'verified in project' : 'awaiting project'}</span>` : ''}` : `revoked ${esc(ist(g.revoked_at))}`}</div>`).join('') || '<span class="k-muted">none</span>'}</td>
 <td data-label="Grant"><div class="k-row"><select class="k-select k-input--sm" data-grant-project aria-label="Project">${approvalProjects.map((p) => `<option value="${esc(p.key)}" data-roles="${esc(rolesOf(p).join(','))}">${esc(p.name)}</option>`).join('')}</select>
 <input class="k-input k-input--sm" data-grant-new-role placeholder="role" aria-label="Role" value="${esc(rolesOf(approvalProjects[0] || { roles: '' })[0] || '')}"><button class="k-btn k-btn--sm" type="button" data-grant-btn>Grant</button></div></td>
@@ -575,7 +713,7 @@ ${users.map((u) => `<tr data-user="${Number(u.id)}"><td data-label="Person">${es
   }
 
   return {
-    mount, gate, statusList, activeGrant, requestAccess, approve, decline, revoke, changeRole, grant, setStatus, listRequests, listUsers, pendingCount,
+    mount, gate, statusList, activeGrant, grantSchoolStudent, acceptInvitation, requestAccess, approve, decline, revoke, changeRole, grant, setStatus, listRequests, listUsers, pendingCount,
     stripIdentity, AccessError, invalidate: () => { cache = { at: 0, rows: [] }; },
   };
 }

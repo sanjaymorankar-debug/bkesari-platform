@@ -62,7 +62,7 @@ class ExamVerifiedStandingTest extends TestCase
         $page->call('accept');
 
         $access = app(ExamAccessService::class);
-        $this->assertFalse($access->isSetter($teacher->fresh()));
+        $this->assertFalse($access->staffSchoolIds($teacher->fresh()) !== []);
         $this->assertFalse($access->canViewAttempt($teacher->fresh(), $attempt));
     }
 }

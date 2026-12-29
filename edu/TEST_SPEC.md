@@ -357,6 +357,13 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-27 | A sign-in a school made (`users.managed_by_school_id`) opens only what the school may see anyway: never complaints, ratings, growth, health or data requests, and a new page is closed until it is put on `LimitSchoolMadeAccounts`' list. The first password must be changed; only the school that made it can reset it, and nobody at the school once the student confirms an email of their own, which also replaces the password. One-time passwords are never stored, logged or kept in a page's state. The user name domain takes no sign-up, code or reset | `SchoolErpOfficeTest` |
 | EDU-CR-28 | An import saves all rows or none; a second record with the name and birth date of a student already at the school needs a person to say they are two children; the new year starts once, in one step, with every student planned and no draft exam left behind; no class, teacher or room is in two places at once; a notice reaches only its audience; an Aadhaar number is refused in a file or a notice | `SchoolErpOfficeTest` |
 | EDU-CR-29 | The look and menu (`App\Support\Look`, `App\Support\Menu`) follow the class, then the age: `little` Std 1 to 3, `explorer` 4 to 7, `teen` 8 to 12, `family` parents, `work` teachers and offices. A phone bar holds at most four places and More; every link in a menu opens for the person who sees it, a school-made account included; Help is one tap from every student home; no home shows points, ranks or scores of a child, or says "now" while the timetable has no clock times; the office's search finds only its own students | `LookTest`, `OwnAccountTest` |
+| EDU-CR-30 | Only the paper-setting team (and the system admin) writes exam papers, never anyone who works at a school; the team sees no child's marks. A short paper opens to a class only when the teacher of that subject marks its topic completed. A teacher sees online results of the classes they teach and no others; class reports are sent once, when nobody can still be writing; right answers wait until the school's last class has closed | `ExamsInTheErpTest`, `CompetitiveExamTest` |
+| EDU-CR-31 | A complaint that is not solved in time, or whose action did not solve it, reaches the next of four authorities; nobody who works at the school or made the complaint is its officer; emails and officers' pages never carry the name, email or anonymous reference; a complaint kept from the school is in nothing the school sees | `ComplaintRouteTest` |
+| EDU-CR-32 | One person has one voice about a teacher or school in 30 days; nothing shows below 5 people, nor a statement under 3; a teacher never reads the texts; older ratings are not shown to the school | `RatingsTest` |
+| EDU-CR-33 | A teacher completes chapters in the order the team confirmed and no other, in any order before that; a chapter taught again gives a paper the class has not had, or none | `SyllabusTest` |
+| EDU-CR-34 | A student's history (each year's class, attendance, report cards and papers) stays from the first class to the last and opens to the student, a guardian verified for them and the schools' own staff, each school its own part; an earlier year can be chosen for school exams, class reports and progress reports; no student, and no teacher with classes, can delete their account; online exam records are not erased on request until the student has passed out | `StudentHistoryTest` |
+| EDU-CR-35 | A teacher's question reaches no student before the team approves it, and a teacher reads no question but their own; marks follow the setter's choice (one, several or none right); the level follows the answers, a miss brings easier questions on the same part, unreached questions count as not answered, and reports use the questions each student was given; the team can approve the waiting questions of a chapter together, only those it was shown | `QuestionBankTest` |
+| EDU-CR-36 | A published school report card, and each correction of it, is emailed once to each guardian verified at that school, at a confirmed address only; publishing does not wait for mail, a failure is tried again for over a day, and only the guardian can ask for it again | `SchoolReportEmailTest` |
 
 ### R3 — change-area map
 
@@ -664,6 +671,29 @@ none under 4.5:1 (3:1 for large text); text over pictures is not in that count. 
 
 **Every numbered address, 2026-12-28**: 789 tests (`NumberedAddressTest`, 3), the school ERP's addresses included.
 
+**School sign-ins through the hub (D-053), 2026-12-28**: 796 tests (`SchoolHubSignInTest` 7), 2 more routes (`/hub/*`), no migration.
+S3a SQLite 790 passed, 6 skipped; S3a PostgreSQL 794 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check).
+
+**Exams on the school's records, 2026-12-28**: 815 tests (`ExamsInTheErpTest` 17), 102 tables, 78 migrations, 6 more routes. S3a
+SQLite 809 passed, 6 skipped; S3a PostgreSQL 813 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison
+matches (7,883 lines). By hand in a browser: a teacher completes a topic, a student answers, the sweep reports to the teacher; the
+team's topic list; management sets a paper for a class. S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Reports, ratings and the four levels of a complaint, 2026-12-28**: 838 tests (`ComplaintRouteTest` 13, `RatingsTest` 8), 104 tables,
+79 migrations. S3a SQLite 832 passed, 6 skipped; S3a PostgreSQL 836 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema
+comparison matches (8,043 lines). By hand in a browser: a parent rates and complains, the district officer acts, vigilance follows.
+S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Syllabus order and teach again, 2026-12-28**: 842 tests (`SyllabusTest` 4), 80 migrations. S3a SQLite 836 passed, 6 skipped; S3a
+PostgreSQL 840 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison matches (8,048 lines). Hub: 238
+passed. S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Student history, 2026-12-28**: 852 tests (`StudentHistoryTest` 10), no migration. S3a SQLite 846 passed, 6 skipped; S3a PostgreSQL 850 passed, 1 skipped, 1 failed on the development Mac (`NeonReadinessTest`, prepared statements; passes on GitHub).
+
+**Online exam erasure waits for pass-out, 2026-12-28**: 854 tests (`StudentHistoryTest` 12), no migration. S3a SQLite 848 passed, 6 skipped; S3a PostgreSQL 852 passed, 1 skipped, 1 failed (the same `NeonReadinessTest` check, development Mac only).
+
+**Question bank and difficulty engine, 2026-12-28**: 897 tests (`QuestionBankTest` 43), 81 migrations. S3a SQLite 891 passed, 6 skipped; S3a PostgreSQL 895 passed, 1 skipped, 1 failed (the same `NeonReadinessTest`, on the development Mac only). S3b, the rollback and S3c's load of the regenerated `01_edu_schema.sql` passed. The template, approval and a whole adaptive paper were tried in Chromium at 1024 and 375 px.
+
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
 `bootstrap/providers.php`, `database/seeders/FacilitySeeder.php`,
@@ -811,3 +841,7 @@ VERDICT: PASS | FAIL | BLOCKED
   (owner-approved update to Laravel 13.38.0), and `symfony/mime`'s CVE-2026-45070 by the update
   to 7.4.22 (4 Nov 2026); `npm audit`'s 5 dev-tooling advisories remain.
 - Everything in `TESTING.md`'s "What's not tested" and `ROADMAP.md`'s deferred list.
+
+**School report cards by email, 2026-12-29**: 907 tests (`SchoolReportEmailTest` 8), 82 migrations. S3a SQLite 897 passed, 10 skipped; S3a PostgreSQL 901 passed, 5 skipped, 1 failed (the same `NeonReadinessTest`, on the development Mac only).
+
+**School-made sign-ins and remarks, 2026-12-29** (PR 60 merged with main): 909 tests (`SchoolErpOfficeTest` +1, `SchoolExamTest` +1), no migration. S3a SQLite 903 passed, 6 skipped.

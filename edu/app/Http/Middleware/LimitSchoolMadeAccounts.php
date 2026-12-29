@@ -31,8 +31,9 @@ class LimitSchoolMadeAccounts
     {
         $user = $request->user();
 
-        // A Livewire update carries a signed copy of a page this check let through.
-        if ($user === null || $request->route()?->getName() === null || $request->hasHeader('X-Livewire') || $request->expectsJson()) {
+        // A Livewire update carries a signed copy of a page this check let through. Known by
+        // its route, never by a header: the sender chooses the headers.
+        if ($user === null || $request->route()?->getName() === null || $request->routeIs('*livewire.*')) {
             return $next($request);
         }
 
