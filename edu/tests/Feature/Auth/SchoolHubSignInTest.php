@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\StudentAccountService;
 use App\Support\HubNotice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Hashing\BcryptHasher;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -105,6 +106,61 @@ class SchoolHubSignInTest extends TestCase
         $this->hubCall('/hub/school-sign-in', ['login' => $this->login(), 'password' => $this->password])->assertExactJson(['ok' => false, 'reason' => 'school']);
         $this->hubCall('/hub/school-sign-in', ['login' => $this->login(), 'password' => 'nope'])->assertExactJson($wrong);
         $this->assertGuest();
+    }
+
+    /**
+     * Every refusal does the work of one password check, at the same cost, so
+     * its time says nothing about which names exist. Counted, not timed.
+     */
+    public function test_every_refusal_does_the_work_of_one_password_check(): void
+    {
+        config(['hashing.driver' => 'counted', 'hashing.bcrypt.rounds' => 5]);
+        $counted = new class(['rounds' => 5]) extends BcryptHasher
+        {
+            public array $work = [];
+
+            public function make(#[\SensitiveParameter] $value, array $options = [])
+            {
+                $this->work[] = 'make';
+
+                return parent::make($value, $options);
+            }
+
+            public function check(#[\SensitiveParameter] $value, $hashedValue, array $options = [])
+            {
+                $this->work[] = 'check at '.password_get_info($hashedValue)['options']['cost'];
+
+                return parent::check($value, $hashedValue, $options);
+            }
+        };
+        Hash::extend('counted', fn () => $counted);
+        $this->child->forceFill(['password' => Hash::make('School-pass-1')])->save();
+        $this->student->forceFill(['password' => Hash::make('Own-pass-1')])->save();
+
+        $ask = function (string $login, string $password, string $reason) use ($counted): void {
+            $counted->work = [];
+            $this->hubCall('/hub/school-sign-in', ['login' => $login, 'password' => $password])->assertExactJson(['ok' => false, 'reason' => $reason]);
+            $this->assertSame(['check at 5'], $counted->work, "{$login}, {$reason}");
+        };
+        $form = function (string $email) use ($counted): void {
+            $counted->work = [];
+            Volt::test('pages.auth.login')->call('useMethod', 'password')->set('form.email', $email)->set('form.password', 'nope')->call('login')->assertHasErrors('form.email');
+            $this->assertSame(['check at 5'], $counted->work, "the form, {$email}");
+        };
+
+        $ask($this->login(), 'nope', 'credentials');
+        $ask('zz-1.s1', 'nope', 'credentials');
+        $ask('someone@example.com', 'nope', 'credentials');
+        $ask($this->student->email, 'Own-pass-1', 'credentials');
+        array_map($form, [$this->login(), 'zz-1.s1', $this->student->email, 'someone@example.com']);
+
+        $this->school->forceFill(['recognition_status' => 'pending'])->save();
+        $ask($this->login(), 'School-pass-1', 'school');
+
+        // Once the student has made the account their own, the school's name leads nowhere.
+        $was = $this->login();
+        $this->child->forceFill(['email' => 'meera@example.com', 'managed_by_school_id' => null])->save();
+        $ask($was, 'School-pass-1', 'credentials');
     }
 
     public function test_the_hubs_headers_open_that_students_account_and_never_make_one(): void

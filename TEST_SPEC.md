@@ -799,7 +799,8 @@ name typed, in `*_rate_limits` (`wrong:<name>`); `failed_attempts` and `locked_u
 Education together: a student from the slip to the exam page, an invited parent, and a student making the account their own.
 portal-tester and edu-tester were **not** run on it.
 
-**PR 60 merged with main** (29 Dec 2026, macOS, PostgreSQL 18): R1 **240** (the 238 above, `access.pg` +2).
+**PR 60 merged with main** (29 Dec 2026, macOS, PostgreSQL 18): R1 **241** (the 238 above, `access.pg` +2,
+`school-accounts.pg` +1 from portal-tester: a class signing in from one address does not use up the tries of everyone else there).
 
 For reference, the suite as merged (before this spec, the same commit, clean tree): 80 tests,
 63 pass, 9 fail, 8 skip, all from the MySQL/SQLite `tests/db-dialects.test.js` that the move to

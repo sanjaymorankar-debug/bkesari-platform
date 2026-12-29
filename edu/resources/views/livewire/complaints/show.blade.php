@@ -207,6 +207,8 @@ new #[Layout('layouts.app')] class extends Component
             'mayAct' => ! $owner && $route->mayAct(Auth::user(), $this->complaint),
             'mayReview' => $officer && Auth::user()->hasRole('vigilance_officer') && ! in_array($this->complaint->status, ComplaintRouteService::FINISHED, true),
             'owner' => $owner,
+            // The reference is the same on all of a person's complaints and ratings, so an authority is not shown it.
+            'officer' => $officer,
             'canRespond' => Gate::allows('respond', $this->complaint),
             'canConfirm' => Gate::allows('confirmResolution', $this->complaint)
                 && in_array($this->complaint->status, ['action_taken', 'school_responded'], true),
@@ -230,7 +232,7 @@ new #[Layout('layouts.app')] class extends Component
                 <span class="text-xs font-medium px-2 py-1 rounded bg-indigo-50 text-indigo-700">{{ str_replace('_', ' ', $complaint->status) }}</span>
             </div>
             <p class="text-gray-700 text-sm mt-4 whitespace-pre-line">{{ $complaint->description }}</p>
-            <p class="text-xs text-gray-400 mt-4">Submitted as {{ $complaint->anonymous_ref }} ({{ $complaint->submitted_role }}) &middot; Severity: {{ $complaint->severity }}</p>
+            <p class="text-xs text-gray-400 mt-4">Submitted {{ $officer ? 'by a verified '.$complaint->submitted_role : 'as '.$complaint->anonymous_ref.' ('.$complaint->submitted_role.')' }} &middot; Severity: {{ $complaint->severity }}</p>
 
             @if ($complaint->evidence->isNotEmpty())
                 <div class="mt-4">

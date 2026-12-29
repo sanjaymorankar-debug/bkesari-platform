@@ -845,3 +845,5 @@ VERDICT: PASS | FAIL | BLOCKED
 **School report cards by email, 2026-12-29**: 907 tests (`SchoolReportEmailTest` 8), 82 migrations. S3a SQLite 897 passed, 10 skipped; S3a PostgreSQL 901 passed, 5 skipped, 1 failed (the same `NeonReadinessTest`, on the development Mac only).
 
 **School-made sign-ins and remarks, 2026-12-29** (PR 60 merged with main): 909 tests (`SchoolErpOfficeTest` +1, `SchoolExamTest` +1), no migration. S3a SQLite 903 passed, 6 skipped.
+
+**edu-tester on that, 2026-12-29**: 913 tests (`SchoolErpOfficeTest` +2, `ComplaintRouteTest` +1, `SchoolHubSignInTest` +1), no migration. S3a SQLite 907 passed, 6 skipped.

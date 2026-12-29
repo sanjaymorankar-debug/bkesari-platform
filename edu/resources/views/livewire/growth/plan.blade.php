@@ -58,11 +58,14 @@ new #[Layout('layouts.app')] class extends Component
 
         $this->plan = GrowthPlan::where('student_user_id', $student->id)
             ->where('school_id', $school->id)
+            // A draft is the school's until it is shared, whoever types this address.
+            ->when(! $this->canManage(), fn ($q) => $q->whereNotNull('shared_with_parent_at'))
             ->latest('academic_term')
             ->first();
 
         $this->academicTerm = $this->plan?->academic_term ?? $this->currentTerm();
-        $this->summaryForParent = $this->plan?->summary_for_parent ?? '';
+        // For the staff form alone: public properties reach the browser.
+        $this->summaryForParent = $this->canManage() ? $this->plan?->summary_for_parent ?? '' : '';
     }
 
     private function currentTerm(): string

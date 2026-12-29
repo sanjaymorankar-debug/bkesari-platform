@@ -431,7 +431,8 @@ function createProjectAuth(o) {
   async function schoolSignIn(req, res, login, password) {
     if (!password) throw new AuthError(400, 'password', 'Enter your password.');
     // Counted before the password is checked, as for everyone else.
-    await limit(`signin:ip:${clientIp(req)}`, 60, 15 * 60); // a whole class can share one address
+    // A whole class can share one address; its tries are not taken from the teachers' (signin:ip).
+    await limit(`signin:school-ip:${clientIp(req)}`, 60, 15 * 60);
     await limit(`signin:id:school:${login}`, 10, 15 * 60);
     const answer = await o.schoolAccounts.checkPassword(login, password);
     if (!answer) throw new AuthError(503, 'education', 'School sign-ins are not working right now. Please try again in a few minutes.');

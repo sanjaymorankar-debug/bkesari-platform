@@ -148,7 +148,7 @@ class LookTest extends TestCase
         $guardian = $this->makeGuardianOf($this->school, $this->student);
         app(AttendanceService::class)->save($this->classTeacher, $this->class, '2026-12-16', [$this->student->id => 'late']);
 
-        Volt::actingAs($guardian)->test('dashboards.parent')->assertSee('1 thing needs you')->assertSee('What may the school keep about '.$this->student->name, false)
+        Volt::actingAs($guardian)->test('dashboards.parent')->assertSee('1 thing needs you')->assertSee('What may the school keep about '.$this->student->name)
             ->assertSee('Late today')->assertSee('Class 8 A')->assertSee('#leave', false);
     }
 

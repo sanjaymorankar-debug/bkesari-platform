@@ -31,13 +31,15 @@ class LimitSchoolMadeAccounts
     {
         $user = $request->user();
 
-        // A Livewire update carries a signed copy of a page this check let through. Known by
-        // its route, never by a header: the sender chooses the headers.
+        // A Livewire update comes back here with the address of the page it belongs to
+        // (AppServiceProvider), and an upload address is signed. Known by its route, never by a
+        // header: the sender chooses the headers.
         if ($user === null || $request->route()?->getName() === null || $request->routeIs('*livewire.*')) {
             return $next($request);
         }
 
-        if ($user->password_change_required && ! $request->routeIs('account.password', 'logout')) {
+        // shell.me gives the menu its "Sign out", which this person may need too.
+        if ($user->password_change_required && ! $request->routeIs('account.password', 'logout', 'shell.me')) {
             return redirect()->route('account.password');
         }
 
