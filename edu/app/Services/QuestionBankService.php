@@ -106,6 +106,31 @@ class QuestionBankService
         $this->fillWaiting($question->chapter);
     }
 
+    /**
+     * Approves at once the waiting questions of one chapter that the team has in
+     * front of it. Only those named: one added since is not approved unread.
+     *
+     * @param  list<int>  $ids
+     * @return int how many were approved
+     */
+    public function approveShown(User $setter, ExamTopic $chapter, array $ids): int
+    {
+        abort_unless($this->access->canSet($setter), 403, 'Only the paper-setting team decides about questions.');
+
+        $count = DB::transaction(function () use ($setter, $chapter, $ids): int {
+            $questions = ExamQuestion::where('exam_topic_id', $chapter->id)->where('bank_status', 'waiting')->whereKey($ids)->lockForUpdate()->get();
+            $questions->each(fn (ExamQuestion $q) => $this->decide($setter, $q, 'approved'));
+
+            return $questions->count();
+        });
+
+        if ($count > 0) {
+            $this->fillWaiting($chapter);
+        }
+
+        return $count;
+    }
+
     /** Back to its writer with a reason. */
     public function sendBack(User $setter, ExamQuestion $question, string $note): void
     {
