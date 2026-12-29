@@ -2,6 +2,8 @@
 
 use App\Models\SchoolReportCard;
 use App\Services\SchoolErpAccess;
+use App\Services\SchoolReportCardEmailService;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
@@ -12,6 +14,8 @@ new #[Layout('layouts.app')] class extends Component
 {
     #[Locked]
     public SchoolReportCard $card;
+
+    public string $flash = '';
 
     public function mount(SchoolReportCard $card): void
     {
@@ -24,12 +28,31 @@ new #[Layout('layouts.app')] class extends Component
         abort_unless(app(SchoolErpAccess::class)->canViewStudent(Auth::user(), $this->card->student_user_id, $this->card->exam->schoolClass->school_id), 404);
     }
 
+    /** A guardian asks for this card at their own address, and only there. */
+    public function emailCard(SchoolReportCardEmailService $emails): void
+    {
+        $this->authorizeViewer();
+        abort_unless($emails->isGuardianOf(Auth::user(), $this->card), 403, 'Only a guardian can have the report card emailed.');
+
+        $sent = false;
+        $allowed = RateLimiter::attempt('school-report:'.Auth::id(), 5, function () use ($emails, &$sent): void {
+            $sent = $emails->resend($this->card, Auth::user());
+        }, 3600);
+
+        $this->flash = match (true) {
+            ! $allowed => 'You have asked for several emails already. Try again in an hour.',
+            $sent => 'Report card sent to '.Auth::user()->email.'.',
+            default => 'The email could not be sent. The full report card is on this page.',
+        };
+    }
+
     public function with(): array
     {
         $this->authorizeViewer();
 
         return [
             'body' => $this->card->body,
+            'canEmail' => app(SchoolReportCardEmailService::class)->isGuardianOf(Auth::user(), $this->card),
             'versions' => SchoolReportCard::where('school_exam_id', $this->card->school_exam_id)->where('student_user_id', $this->card->student_user_id)->orderBy('version')->get(['id', 'version', 'created_at']),
         ];
     }
@@ -67,6 +90,13 @@ new #[Layout('layouts.app')] class extends Component
             @endif
             <p class="text-xs text-gray-600 mt-6">Rules used: {{ collect($body['lines'])->pluck('rule')->unique()->join('; ') }}.@if ($body['corrected']) {{ $body['corrected'] }}.@endif Grades are not ranks.</p>
         </div>
+
+        @if ($canEmail)
+            <div class="flex flex-wrap items-center gap-4">
+                <button type="button" wire:click="emailCard" wire:loading.attr="disabled" class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Email this to me</button>
+                @if ($flash) <p role="status" aria-live="polite" class="text-sm text-gray-700">{{ $flash }}</p> @endif
+            </div>
+        @endif
 
         @if ($versions->count() > 1)
             <p class="text-sm text-gray-600">Versions: @foreach ($versions as $v) <a href="{{ route('school-erp.report-card', $v) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $v->version }} ({{ $v->created_at->timezone('Asia/Kolkata')->format('j M Y') }})</a>{{ $loop->last ? '' : ', ' }}@endforeach</p>
