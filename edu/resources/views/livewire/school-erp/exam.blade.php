@@ -4,6 +4,7 @@ use App\Livewire\Concerns\ClearsOldErrors;
 use App\Models\SchoolExam;
 use App\Services\SchoolErpAccess;
 use App\Services\SchoolExamService;
+use App\Services\SchoolReportCardEmailService;
 use App\Support\MarksRules;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
@@ -98,6 +99,7 @@ new #[Layout('layouts.app')] class extends Component
             'missing' => $papers->mapWithKeys(fn ($p): array => [$p->id => $exams->missing($p)]),
             'mine' => $papers->filter(fn ($p): bool => $exams->canEnter(Auth::user(), $p))->modelKeys(),
             'students' => $students,
+            'reach' => app(SchoolReportCardEmailService::class)->reach($this->exam, $students->pluck('student_user_id')->all()),
             'totals' => $students->mapWithKeys(fn ($e): array => [$e->student_user_id => $papers->mapWithKeys(fn ($p): array => [
                 $p->id => MarksRules::calculate($p->rule, $p->marks->firstWhere('student_user_id', $e->student_user_id)->scores ?? []),
             ])]),
@@ -200,6 +202,14 @@ new #[Layout('layouts.app')] class extends Component
                     <p class="text-sm text-gray-600">Compare each name with its marks in the table above. Look for marks that do not fit the student, such as two neighbours swapped. If something is wrong, ask the management to return that subject.</p>
                     <button type="button" wire:click="check" wire:confirm="Have you compared every name with its marks?" class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">I have checked names and marks</button>
                 @endif
+            </div>
+        @endif
+
+        @if ($manages && $students->isNotEmpty())
+            <div class="bg-white rounded-lg shadow p-6 space-y-2">
+                <h3 class="font-semibold text-gray-900">Report cards by email</h3>
+                <p class="text-sm text-gray-600">{{ $reach['reachable'] }} of {{ $reach['students'] }} students have a parent verified at this school with a confirmed email address.@if ($exam->isPublished()) Report cards emailed for {{ $reach['emailed'] }} of them so far.@endif</p>
+                <p class="text-sm text-gray-600">{{ $exam->isPublished() ? 'Emails go out a few at a time. A parent verified within 30 days of publishing still gets it by email.' : 'After you publish, each of these parents gets the report card by email.' }}@if ($reach['reachable'] < $reach['students']) Ask the other parents to register and link to their child. Their report card is on screen once they are verified.@endif</p>
             </div>
         @endif
 

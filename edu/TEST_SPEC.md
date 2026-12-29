@@ -363,6 +363,7 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-33 | A teacher completes chapters in the order the team confirmed and no other, in any order before that; a chapter taught again gives a paper the class has not had, or none | `SyllabusTest` |
 | EDU-CR-34 | A student's history (each year's class, attendance, report cards and papers) stays from the first class to the last and opens to the student, a guardian verified for them and the schools' own staff, each school its own part; an earlier year can be chosen for school exams, class reports and progress reports; no student, and no teacher with classes, can delete their account; online exam records are not erased on request until the student has passed out | `StudentHistoryTest` |
 | EDU-CR-35 | A teacher's question reaches no student before the team approves it, and a teacher reads no question but their own; marks follow the setter's choice (one, several or none right); the level follows the answers, a miss brings easier questions on the same part, unreached questions count as not answered, and reports use the questions each student was given; the team can approve the waiting questions of a chapter together, only those it was shown | `QuestionBankTest` |
+| EDU-CR-36 | A published school report card, and each correction of it, is emailed once to each guardian verified at that school, at a confirmed address only; publishing does not wait for mail, a failure is tried again for over a day, and only the guardian can ask for it again | `SchoolReportEmailTest` |
 
 ### R3 — change-area map
 
@@ -840,3 +841,5 @@ VERDICT: PASS | FAIL | BLOCKED
   (owner-approved update to Laravel 13.38.0), and `symfony/mime`'s CVE-2026-45070 by the update
   to 7.4.22 (4 Nov 2026); `npm audit`'s 5 dev-tooling advisories remain.
 - Everything in `TESTING.md`'s "What's not tested" and `ROADMAP.md`'s deferred list.
+
+**School report cards by email, 2026-12-29**: 907 tests (`SchoolReportEmailTest` 8), 82 migrations. S3a SQLite 897 passed, 10 skipped; S3a PostgreSQL 901 passed, 5 skipped, 1 failed (the same `NeonReadinessTest`, on the development Mac only).
