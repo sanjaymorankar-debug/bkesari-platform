@@ -59,7 +59,7 @@ class ExamScreensTest extends TestCase
         $exam = $this->paper($school, status: 'draft');
         $question = $exam->questions()->first();
 
-        Volt::actingAs($this->makeVerifiedTeacher($school))->test('competitive-exams.edit', ['exam' => $exam])
+        Volt::actingAs($this->paperSetter())->test('competitive-exams.edit', ['exam' => $exam])
             ->call('editQuestion', $question->id)
             ->set('topic', '  Fractions ')->set('description', 'Two marks for a full answer.')
             ->call('saveQuestion')->assertHasNoErrors()
@@ -87,13 +87,13 @@ class ExamScreensTest extends TestCase
         $teacher = $this->makeVerifiedTeacher($school);
 
         $analysis = app(ExamAnalysisService::class);
-        $attempts = app(ExamAccessService::class)->attemptsVisibleToSetter($teacher)->where('competitive_exam_id', $exam->id);
+        $attempts = app(ExamAccessService::class)->attemptsVisibleToStaff($teacher)->where('competitive_exam_id', $exam->id);
         $ids = $exam->questions()->pluck('id')->all();
         $figures = $analysis->questions($exam, $attempts);
 
-        $this->assertSame(['correct' => 1, 'partly_correct' => 0, 'incorrect' => 1, 'unanswered' => 0, 'percent' => 50], $figures[$ids[0]]);
-        $this->assertSame(['correct' => 0, 'partly_correct' => 1, 'incorrect' => 0, 'unanswered' => 1, 'percent' => 25], $figures[$ids[1]]);
-        $this->assertSame(['correct' => 0, 'partly_correct' => 0, 'incorrect' => 0, 'unanswered' => 2, 'percent' => 0], $figures[$ids[2]]);
+        $this->assertSame(['given' => 2, 'correct' => 1, 'partly_correct' => 0, 'incorrect' => 1, 'unanswered' => 0, 'percent' => 50], $figures[$ids[0]]);
+        $this->assertSame(['given' => 2, 'correct' => 0, 'partly_correct' => 1, 'incorrect' => 0, 'unanswered' => 1, 'percent' => 25], $figures[$ids[1]]);
+        $this->assertSame(['given' => 2, 'correct' => 0, 'partly_correct' => 0, 'incorrect' => 0, 'unanswered' => 2, 'percent' => 0], $figures[$ids[2]]);
 
         $ticks = $analysis->ticks($ids, $attempts);
         [$right, $wrong] = $this->ids($exam, 1, [0, 2]);
@@ -381,6 +381,7 @@ class ExamScreensTest extends TestCase
         $attempt = $this->submitted($student, $exam);
 
         $this->actingAs($student)->get('/exam')->assertOk();
+        $this->actingAs($student)->get('/exams')->assertRedirect(route('competitive-exams.index'));
         $this->actingAs($student)->get('/exam/attempts/'.$attempt->id)->assertOk();
         $admin = $this->makeSchoolAdmin($school);
         $this->actingAs($admin)->get('/exam/analysis')->assertOk();

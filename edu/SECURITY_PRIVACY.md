@@ -19,7 +19,7 @@ This isn't a view or a hidden column — `complaints.anonymous_ref` and `school_
 2. Requires a non-empty `reason` argument — throws a `ValidationException` without one, so there is no code path that reveals an identity without recording why
 3. Writes one row to `identity_access_logs` (officer, anonymous_ref, action, reason, timestamp) on every call, whether or not the lookup succeeds
 
-The Complaint detail page's "Reveal Submitter Identity" panel (visible only to users who both pass the `review` policy and hold `access-protected-identity`) surfaces this as a required reason field, server-validated at a minimum of 10 characters before the reveal proceeds. What's **not yet built**: a dedicated admin screen for browsing/searching identity-access logs beyond the general audit log viewer at `/admin/audit-log`.
+The Complaint detail page's "Reveal Submitter Identity" panel (only on a child safety complaint, since 28 Dec 2026, and visible only to users who both pass the `review` policy and hold `access-protected-identity`; the vigilance officer does not) surfaces this as a required reason field, server-validated at a minimum of 10 characters before the reveal proceeds. What's **not yet built**: a dedicated admin screen for browsing/searching identity-access logs beyond the general audit log viewer at `/admin/audit-log`.
 
 ## Audit trails (and why one of them records nobody)
 

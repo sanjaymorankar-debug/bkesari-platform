@@ -113,7 +113,8 @@ class SchoolImprovementService
 
     private function complaintResolution(int $schoolId): array
     {
-        $byYear = Complaint::where('school_id', $schoolId)
+        // This page is public, so a complaint kept from the school is not counted: the school would notice it.
+        $byYear = Complaint::where('school_id', $schoolId)->where('hidden_from_school', false)
             ->get()
             ->groupBy(fn (Complaint $c): string => $this->academicYearOf($c->created_at));
 
@@ -148,7 +149,8 @@ class SchoolImprovementService
      */
     private function complaintVolume(int $schoolId): array
     {
-        $byYear = Complaint::where('school_id', $schoolId)
+        // This page is public, so a complaint kept from the school is not counted: the school would notice it.
+        $byYear = Complaint::where('school_id', $schoolId)->where('hidden_from_school', false)
             ->get()
             ->groupBy(fn (Complaint $c): string => $this->academicYearOf($c->created_at));
 

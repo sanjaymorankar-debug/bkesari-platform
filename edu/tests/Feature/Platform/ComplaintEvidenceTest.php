@@ -60,7 +60,10 @@ class ComplaintEvidenceTest extends TestCase
         $url = route('complaints.evidence.download', [$complaint, $evidence]);
 
         $this->actingAs($parent)->get($url)->assertOk()->assertDownload('railing.jpg');
-        $this->actingAs($this->makeSchoolAdmin($school))->get($url)->assertOk();
+        // Everyone else gets it without the name the person gave it.
+        foreach ([$this->makeSchoolAdmin($school), $this->makeDistrictOfficer($school)] as $reader) {
+            $this->actingAs($reader)->get($url)->assertOk()->assertDownload("evidence-{$evidence->id}.jpg");
+        }
     }
 
     public function test_others_cannot_download_evidence(): void

@@ -2,6 +2,8 @@
 
 use App\Models\ExamAnswer;
 use App\Models\ExamAttempt;
+use App\Models\ExamClassSetting;
+use App\Models\ExamQuestion;
 use App\Models\ExamReportEmail;
 use App\Services\ConsentService;
 use App\Services\ExamAccessService;
@@ -71,14 +73,18 @@ new #[Layout('layouts.app')] class extends Component
         // Checked again on every request: a link to a school can end while a page is open.
         $this->authorizeViewer();
 
-        ['rows' => $rows, 'subjects' => $subjects] = $analysis->paper($this->attempt);
+        ['rows' => $rows, 'subjects' => $subjects, 'levels' => $levels] = $analysis->paper($this->attempt);
         $guardian = $this->isGuardian();
 
+        $heldUntil = app(ExamAccessService::class)->answersHeldUntil(Auth::user(), $this->attempt);
+        $rows = $heldUntil === null ? $rows : $rows->take(0);
         $shown = $this->filter === '' ? $rows : $rows->where('result', $this->filter);
         $page = $this->getPage();
 
         return [
             'subjects' => $subjects,
+            'levels' => $levels,
+            'heldUntil' => $heldUntil,
             'guardian' => $guardian,
             'canEmail' => $guardian && $reports->canEmail(Auth::user()),
             'emailedAt' => $guardian ? ExamReportEmail::where('exam_attempt_id', $this->attempt->id)
@@ -108,6 +114,7 @@ new #[Layout('layouts.app')] class extends Component
             @unless ($own) <p class="text-sm text-gray-600 mb-1">{{ $attempt->student->name }}</p> @endunless
             <p class="text-3xl font-bold text-gray-900">{{ (float) $attempt->marks_awarded }} of {{ (float) $attempt->marks_available }} marks</p>
             <p class="text-sm text-gray-600 mt-1">{{ $attempt->percentage() }}% &middot; submitted {{ $attempt->submitted_at->timezone('Asia/Kolkata')->format('j M Y, g:i a') }} IST</p>
+            @if ($attempt->level_reached) <p class="text-sm text-gray-900 mt-2">Level reached: <strong>{{ ExamQuestion::LEVELS[$attempt->level_reached] }}</strong>. <span class="text-gray-600">The questions got harder or easier with the answers, so read the marks together with the level.</span></p> @endif
 
             <dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">
                 @foreach (ExamAnswer::RESULTS as $key => $label)
@@ -150,6 +157,21 @@ new #[Layout('layouts.app')] class extends Component
             </div>
         </div>
 
+        @if ($attempt->adaptive && $levels->isNotEmpty())
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="font-semibold text-gray-900 mb-4">Marks at each level</h3>
+                <ul class="text-sm text-gray-700 space-y-1">
+                    @foreach ($levels as $l) <li class="flex justify-between gap-4"><span>{{ $l['name'] }}, {{ $l['questions'] }} {{ Str::plural('question', $l['questions']) }}</span><span class="tabular-nums">{{ $l['marks'] }} of {{ $l['full'] }} ({{ $l['percent'] }}%)</span></li> @endforeach
+                </ul>
+            </div>
+        @endif
+
+        @if ($heldUntil)
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="font-semibold text-gray-900 mb-1">Every question</h3>
+                <p class="text-sm text-gray-600">Other students are still to write this paper. The questions and answers open here after {{ ExamClassSetting::at($heldUntil) }}.</p>
+            </div>
+        @else
         <div class="bg-white rounded-lg shadow p-6">
             <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h3 class="font-semibold text-gray-900">Every question</h3>
@@ -165,7 +187,7 @@ new #[Layout('layouts.app')] class extends Component
                         <p class="flex-1 text-sm font-medium text-gray-900">{{ $row['number'] }}. {{ $row['question']->question_text }}</p>
                         <div class="text-right text-sm">
                             <div class="font-semibold text-gray-900">{{ $row['marks'] }} of {{ $row['full_marks'] }}</div>
-                            <div class="text-xs text-gray-600">{{ ExamAnswer::RESULTS[$row['result']].($row['result'] === 'partly_correct' ? ', '.$row['percent'].'%' : '') }}</div>
+                            <div class="text-xs text-gray-600">{{ $row['reason'] === 'unreached' ? 'Not reached' : ExamAnswer::RESULTS[$row['result']].($row['result'] === 'partly_correct' ? ', '.$row['percent'].'%' : '') }}</div>
                         </div>
                     </div>
                     @if ($row['question']->description) <p class="text-sm text-gray-600 mt-1 whitespace-pre-line">{{ $row['question']->description }}</p> @endif
@@ -178,6 +200,12 @@ new #[Layout('layouts.app')] class extends Component
                                 @if ($picked) &middot; {{ $own ? 'your answer' : 'ticked' }} @endif
                             </li>
                         @endforeach
+                        @if ($attempt->offers_none)
+                            @php $picked = in_array(ExamQuestion::NONE, $row['selected'], true); $right = $row['question']->none_correct; @endphp
+                            @if ($picked || $right)
+                                <li @class(['text-green-800 font-medium' => $right, 'text-red-600' => ! $right])>None of these is correct @if ($right) (correct) @endif @if ($picked) &middot; {{ $own ? 'your answer' : 'ticked' }} @endif</li>
+                            @endif
+                        @endif
                     </ul>
                     @if ($row['question']->explanation) <p class="text-sm text-gray-600 mt-2">{{ $row['question']->explanation }}</p> @endif
                 </div>
@@ -186,5 +214,6 @@ new #[Layout('layouts.app')] class extends Component
             @endforelse
             <div class="mt-4">{{ $rows->links() }}</div>
         </div>
+        @endif
     </div>
 </div>

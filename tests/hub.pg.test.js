@@ -113,12 +113,14 @@ describe('the hub on PostgreSQL', { skip }, () => {
     assert.match(r.text, /<nav class="k-breadcrumbs"/);
     assert.match(r.text, /<aside class="k-card hub-auth__aside"/);
     for (const key of ['ladwani', 'education', 'tasklist', 'driving', 'environment']) assert.match(r.text, new RegExp(`<li data-project="${key}"><span class="k-picon k-picon--sm">`), key);
-    // Without Google set up, sending the code is the one primary action.
+    for (const link of ['/auth/register', '/auth/forgot-password']) assert.ok(r.text.includes(`href="${link}"`), link);
+    assert.match(r.text, /type="button" id="si-code-btn"/, 'the email code beside the password (D-052)');
+    // Without Google set up, signing in with the password is the one primary action.
     assert.match(r.text, /<button class="k-btn k-btn--brand k-btn--block" type="submit" id="si-send-btn">/);
     assert.doesNotMatch(r.text, /hub-google/);
     // ...and no sentence offers Google either, here or on the home page.
     assert.doesNotMatch(r.text, /Google/, 'sign-in names Google only when its button is on');
-    assert.match(r.text, /Sign in once, with a code sent to your email\./);
+    assert.match(r.text, /Sign in once, with your password or a code sent to your email\./);
     assert.doesNotMatch((await html(new Browser(base), '/')).text, /Google/, 'home names Google only when it is on');
   });
 
@@ -175,7 +177,7 @@ describe('the hub on PostgreSQL', { skip }, () => {
     assert.match(invalid.text, /aria-invalid="true"/);
     assert.match(invalid.text, /Write a message of at least 10 characters/);
     assert.equal(await count(), 0);
-    const ok = await post({});
+    const ok = await post({ name: 'Ramesh\0 Patil' }); // a NUL, which PostgreSQL cannot store, is dropped
     assert.equal(ok.status, 303);
     assert.equal(ok.location, '/contact?sent=1');
     const row = await db.get('SELECT name, mobile, email, topic, status, lang FROM hub_contact_messages');
@@ -228,7 +230,7 @@ describe('the hub on PostgreSQL', { skip }, () => {
     for (let i = 0; i < 5; i++) await other.fetch('POST', '/admin/api/auth/sign-in', { json: { identifier: OWNER.email, password: 'nope-nope-1' }, csrf: s2.json.csrf });
     const locked = await other.fetch('POST', '/admin/api/auth/sign-in', { json: { identifier: OWNER.email, password: OWNER.password }, csrf: s2.json.csrf });
     assert.equal(locked.status, 423, 'five wrong passwords lock the admin too');
-    await db.run("UPDATE hub_admin_users SET locked_until = NULL, failed_attempts = 0");
+    await db.run("DELETE FROM hub_admin_rate_limits WHERE bucket LIKE 'wrong:%'");
   });
 
   test('ATIP is the owner\'s alone: a plain 404 for everyone else, the snapshot for the owner', async () => {

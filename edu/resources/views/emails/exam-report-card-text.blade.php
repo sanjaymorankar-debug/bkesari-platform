@@ -3,6 +3,9 @@
 
 {{ (float) $attempt->marks_awarded }} of {{ (float) $attempt->marks_available }} marks ({{ $attempt->percentage() }}%)
 {{ $attempt->correct_count }} correct, {{ $attempt->partly_correct_count }} partly correct, {{ $attempt->incorrect_count }} incorrect, {{ $attempt->unanswered_count }} not answered.
+@if ($attempt->level_reached)
+Level reached: {{ App\Models\ExamQuestion::LEVELS[$attempt->level_reached] }}. The questions got harder or easier with the answers.
+@endif
 
 @foreach ($subjects as $subject => $score)
 {!! $subject !!}: {{ $score['marks'] }} of {{ $score['full'] }} ({{ $score['percent'] }}%)

@@ -4,7 +4,7 @@ namespace App\Services;
 
 use App\Mail\SignInCodeMail;
 use App\Models\User;
-use App\Support\BuiltinAdmins;
+use App\Rules\NotReservedEmail;
 use App\Support\EndSessions;
 use App\Support\SignInCodes;
 use Illuminate\Support\Facades\DB;
@@ -106,7 +106,7 @@ class EmailSignIn
      */
     public function send(string $email, string $ip): array
     {
-        if (BuiltinAdmins::isReservedEmail($email)) {
+        if (NotReservedEmail::isReserved($email)) {
             return ['status' => 'reserved'];
         }
 

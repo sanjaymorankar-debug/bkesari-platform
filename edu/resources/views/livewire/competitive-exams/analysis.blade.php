@@ -39,7 +39,7 @@ new #[Layout('layouts.app')] class extends Component
 
     private function authorizeSetter(): void
     {
-        abort_unless(app(ExamAccessService::class)->setterSchoolIds(Auth::user()) !== [], 403,
+        abort_unless(app(ExamAccessService::class)->staffSchoolIds(Auth::user()) !== [], 403,
             'This page is for teachers and school admins of a verified school.');
     }
 
@@ -55,7 +55,8 @@ new #[Layout('layouts.app')] class extends Component
     {
         $this->authorizeSetter();
 
-        $marked = $access->attemptsVisibleToSetter(Auth::user())->whereNotNull('submitted_at');
+        // Short papers have the topics page.
+        $marked = $access->attemptsVisibleToStaff(Auth::user())->whereNotNull('submitted_at')->whereHas('exam', fn ($q) => $q->where('kind', 'full'));
         $papers = CompetitiveExam::whereIn('id', (clone $marked)->select('competitive_exam_id'))
             ->orderBy('standard')->orderBy('title')->orderBy('id')->get();
         $exam = $papers->firstWhere('id', (int) $this->paper) ?? $papers->first();
@@ -65,17 +66,19 @@ new #[Layout('layouts.app')] class extends Component
         }
 
         $marked->where('exam_attempts.competitive_exam_id', $exam->id);
-        ['topics' => $topics, 'marks' => $marks] = $analysis->topics($exam, $marked);
+        ['topics' => $topics, 'marks' => $marks, 'offered' => $offered] = $analysis->topics($exam, $marked);
 
         $all = $marked->with('student:id,name')->get();
         $classOf = fn (ExamAttempt $a): string => $a->class_grade ?? 'Not recorded';
         $byClass = $all->groupBy($classOf)->sortKeysUsing('strnatcasecmp');
         $inView = $byClass->get($this->class) ?? $all;
 
-        $score = function (Collection $attempts, array $keys) use ($topics, $marks): int {
-            $earned = $attempts->sum(fn (ExamAttempt $a): float => array_sum(array_intersect_key($marks[$a->id] ?? [], array_flip($keys))));
+        $score = function (Collection $attempts, array $keys) use ($marks, $offered): ?int {
+            $sum = fn (array $of): float => $attempts->sum(fn (ExamAttempt $a): float => array_sum(array_intersect_key($of[$a->id] ?? [], array_flip($keys))));
+            $full = $sum($offered);
 
-            return ExamAnalysisService::percent($earned, $topics->only($keys)->sum('full') * $attempts->count());
+            // Null: an adaptive paper gave these students no question on it.
+            return $full > 0 ? ExamAnalysisService::percent($sum($marks), $full) : null;
         };
 
         $subjects = $topics->groupBy('subject', preserveKeys: true);
@@ -96,16 +99,16 @@ new #[Layout('layouts.app')] class extends Component
             'sat' => $inView->count(),
             'average' => $analysis::average($inView),
             'weakest' => $topics->map(fn (array $t, string $key): array => [...$t, 'percent' => $score($inView, [$key])])
-                ->sortBy('percent')->take(5)->values(),
+                ->whereNotNull('percent')                ->sortBy('percent')->take(5)->values(),
             'topicRows' => $subjects->map(fn (Collection $group): Collection => $group->map(fn (array $t, string $key): array => [
                 'topic' => $t['topic'], 'questions' => $t['questions'], 'all' => $score($all, [$key]),
-                'classes' => $byClass->map(fn (Collection $a): int => $score($a, [$key])),
+                'classes' => $byClass->map(fn (Collection $a): ?int => $score($a, [$key])),
             ])->values()),
             'columns' => $columns->keys(),
             'shown' => $shown,
             'students' => new LengthAwarePaginator($students->forPage($page, 50)->map(fn (ExamAttempt $a): array => [
                 'attempt' => $a, 'class' => $classOf($a),
-                'scores' => $columns->map(fn (array $keys): int => $score(collect([$a]), $keys)),
+                'scores' => $columns->map(fn (array $keys): ?int => $score(collect([$a]), $keys)),
             ])->values(), $students->count(), 50, $page),
         ];
     }
@@ -167,8 +170,8 @@ new #[Layout('layouts.app')] class extends Component
                                     <tr class="border-b">
                                         <th scope="row" class="py-2 pr-4 font-normal text-gray-900">{{ $row['topic'] }}</th>
                                         <td class="py-2 pr-4 text-right tabular-nums">{{ $row['questions'] }}</td>
-                                        <td class="py-2 pr-4 text-right tabular-nums font-medium">{{ $row['all'] }}%</td>
-                                        @foreach ($classes as $c) <td class="py-2 pr-4 text-right tabular-nums">{{ $row['classes'][$c] }}%</td> @endforeach
+                                        <td class="py-2 pr-4 text-right tabular-nums font-medium">{{ $row['all'] === null ? '—' : $row['all'].'%' }}</td>
+                                        @foreach ($classes as $c) <td class="py-2 pr-4 text-right tabular-nums">{{ $row['classes'][$c] === null ? '—' : $row['classes'][$c].'%' }}</td> @endforeach
                                     </tr>
                                 @endforeach
                             </tbody>
@@ -199,7 +202,7 @@ new #[Layout('layouts.app')] class extends Component
                                     <th scope="row" class="py-2 pr-4 font-normal whitespace-nowrap"><a href="{{ route('competitive-exams.result', $row['attempt']) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $row['attempt']->student->name }}</a></th>
                                     <td class="py-2 pr-4 whitespace-nowrap">{{ $row['class'] }}</td>
                                     <td class="py-2 pr-4 text-right tabular-nums font-medium">{{ $row['attempt']->percentage() }}%</td>
-                                    @foreach ($row['scores'] as $percent) <td class="py-2 pr-4 text-right tabular-nums">{{ $percent }}%</td> @endforeach
+                                    @foreach ($row['scores'] as $percent) <td class="py-2 pr-4 text-right tabular-nums">{{ $percent === null ? '—' : $percent.'%' }}</td> @endforeach
                                 </tr>
                             @endforeach
                         </tbody>

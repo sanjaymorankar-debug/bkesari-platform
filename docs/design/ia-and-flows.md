@@ -84,6 +84,6 @@ flowchart TB
 | Project | Phone bottom nav (max 4) | Desktop side nav |
 |---|---|---|
 | LadWani | Home · Family · Search · Profile | the same, plus Matrimony, Community, Approvals (by role) |
-| Education | Home · Schools · Notifications · Profile (by role) | the same, plus role tools |
+| Education | students, parents, teachers and school offices: up to four places by role and age, and More (Std 1 to 3: two large buttons, Home and Help); other roles: Home · Schools · Notifications · Profile | the same, plus role tools in named groups |
 | TaskList | Today · Upcoming · Board · More | Today, Upcoming, Board, Lists, Tags, Search, Completed, Settings |
 | Hub | none: a single page with tiles | none |

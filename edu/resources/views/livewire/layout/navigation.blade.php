@@ -1,13 +1,15 @@
 <?php
 
 use App\Livewire\Actions\Logout;
+use App\Support\Menu;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Volt\Component;
 
 /**
  * Education's own navigation, under the bkesari shell: a side nav on wide
- * screens and a bottom bar of at most four items on phones. The shell above
+ * screens and a bottom bar of at most four places on phones, and "More" for
+ * the people with a look of their own (App\Support\Look). The shell above
  * it carries the bkesari logo, the project switcher, language, theme and the
  * account menu; this carries the places inside Education, and differs by role.
  */
@@ -33,6 +35,12 @@ new class extends Component
     public function with(): array
     {
         $user = Auth::user();
+
+        // Students, families and school staff: a menu for each (App\Support\Menu).
+        if ($user && $menu = Menu::for($user, $this->unreadNotifications)) {
+            return ['menu' => $menu];
+        }
+
         $item = fn (string $key, string $label, string $href, bool $active, string $icon, int $badge = 0) => compact('key', 'label', 'href', 'active', 'icon', 'badge');
 
         $home = $user
@@ -58,15 +66,6 @@ new class extends Component
         $profile = $item('profile', __('Profile'), route('profile'), request()->routeIs('profile', 'settings.*'), 'user');
 
         $extra = [];
-        if ($user->hasRole('student')) {
-            $extra[] = $item('growth', __('My growth'), route('growth.show', $user->id), request()->routeIs('growth.*', 'career.*', 'life-skills.*'), 'sprout');
-        }
-        if ($user->hasAnyRole(['parent', 'student'])) {
-            $extra[] = $item('report', __('Report a problem'), route('complaints.create'), request()->routeIs('complaints.*', 'retaliation.*', 'appeals.*'), 'flag');
-        }
-        if ($user->hasRole('parent')) {
-            $extra[] = $item('consent', __('Consent'), route('consent.manage'), request()->routeIs('consent.*'), 'shield');
-        }
         if ($user->hasAnyRole(['district_officer', 'state_officer', 'national_admin', 'system_admin'])) {
             $extra[] = $item('verification', __('Verification'), route('verification.queue'), request()->routeIs('verification.*'), 'check');
         }
@@ -80,11 +79,18 @@ new class extends Component
             $extra[] = $item('privacy', __('Data requests'), route('privacy.queue'), request()->routeIs('privacy.queue'), 'lock');
         }
 
+        if ($user->hasAnyRole(['district_officer', 'state_officer', 'national_admin', 'vigilance_officer'])) {
+            $extra[] = $item('complaints', __('Complaints'), route('complaints.desk'), request()->routeIs('complaints.*'), 'flag');
+        }
+        if ($user->hasAnyRole(['paper_setter', 'system_admin'])) {
+            $extra[] = $item('papers', __('Exam papers'), route('competitive-exams.index'), request()->routeIs('competitive-exams.*'), 'book');
+        }
+
         // Phones get four: Home, the one place this role goes most, alerts
         // and the profile (which also holds sign-out).
         $second = match (true) {
-            $user->hasRole('student') => $extra[0],
-            $user->hasAnyRole(['district_officer', 'state_officer', 'national_admin']) => collect($extra)->firstWhere('key', 'verification'),
+            $user->hasAnyRole(['district_officer', 'state_officer', 'national_admin', 'vigilance_officer']) => collect($extra)->firstWhere('key', 'complaints'),
+            $user->hasRole('paper_setter') => collect($extra)->firstWhere('key', 'papers'),
             default => $schools,
         };
 
@@ -95,8 +101,12 @@ new class extends Component
     }
 }; ?>
 
+@isset($menu)
+    <x-look-menu :menu="$menu" />
+@else
 @php
     $icons = [
+        'book' => '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
         'home' => '<path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
         'school' => '<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6"/>',
         'globe' => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
@@ -156,3 +166,4 @@ new class extends Component
         @endforeach
     </nav>
 </div>
+@endisset

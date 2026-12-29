@@ -50,6 +50,19 @@
     });
 </script>
 
+{{-- Headings of the age looks (resources/css/app.css, section 5), self-hosted
+     under the OFL (public/fonts). Written here so their address follows the
+     path the app is published under; a browser fetches one only when a page
+     uses it. Older looks keep Mukta for Marathi and Hindi headings: the
+     matching Anek file is 257 KB. --}}
+<style>
+    @font-face { font-family: 'Baloo 2'; font-weight: 500 800; font-display: swap; src: url('{{ asset('fonts/baloo-2-latin.woff2') }}') format('woff2'); unicode-range: U+0000-00FF, U+2000-206F, U+20B9; }
+    @font-face { font-family: 'Baloo 2'; font-weight: 500 800; font-display: swap; src: url('{{ asset('fonts/baloo-2-devanagari.woff2') }}') format('woff2'); unicode-range: U+0900-097F, U+200C-200D, U+25CC; }
+    @font-face { font-family: 'Anek Latin'; font-weight: 500 800; font-display: swap; src: url('{{ asset('fonts/anek-devanagari-latin.woff2') }}') format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+    /* Marathi and Hindi headings: Kesari's own bold file under a name of its own (see app.css, 5b). */
+    @font-face { font-family: 'Mukta Bold'; font-weight: 700; font-display: swap; src: url('{{ $hubAssets }}/kesari-ui/1.1.0/fonts/mukta-devanagari-700-normal.woff2') format('woff2'); unicode-range: U+0900-097F, U+200C-200D, U+25CC; }
+</style>
+
 @vite(['resources/css/app.css', 'resources/js/app.js'])
 
 <script src="{{ $hubAssets }}/shared/menu.js" defer></script>

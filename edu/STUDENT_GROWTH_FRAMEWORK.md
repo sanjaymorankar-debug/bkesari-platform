@@ -126,19 +126,15 @@ will feed a grade stops being an honest observation.
 
 ---
 
-## Known approximation: "their students"
+## "Their students"
 
-This build has **no class roster or teacher-to-student subject linkage**. So "a teacher's students"
-resolves to *students with a verified enrolment at a school where this teacher is verified*.
+A teacher's students are the ones in the classes they teach (`class_enrolments`, `class_teachings` and the
+class teacher, from the school ERP). The check is in `DevelopmentAccessService::limitToOwnClasses()`, and every
+growth, career and life-skills screen inherits it.
 
-That is wider than the spec's intent (section 20 says a teacher sees capability data "for their
-students", meaning their subject and period). It is the same school+subject proxy already documented
-for the Teacher Effectiveness Index, and it is stated here rather than hidden because it is the one
-place this module is more permissive than the spec asks.
-
-**It tightens automatically once real rosters exist**: add the roster check inside
-`DevelopmentAccessService::sharesSchoolWith()` and every caller inherits it. Nothing else needs to
-change.
+A child whose school has not put them in a class yet still resolves to every verified teacher at that school, so
+a school that does not use classes loses nothing. The Teacher Effectiveness Index still uses its own
+school-and-subject proxy.
 
 ---
 

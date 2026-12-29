@@ -1,6 +1,9 @@
 <?php
 
 use App\Models\AnonymousIdentity;
+use App\Models\AttendanceMark;
+use App\Models\ClassEnrolment;
+use App\Models\ConsentRecord;
 use App\Models\GrowthGoal;
 use App\Models\GrowthPlan;
 use App\Models\HealthFollowup;
@@ -8,6 +11,10 @@ use App\Models\ParentSchoolRelationship;
 use App\Models\User;
 use App\Services\ConsentService;
 use App\Services\DevelopmentAccessService;
+use App\Services\SchoolErpAccess;
+use App\Services\SchoolExamService;
+use App\Support\Look;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -15,6 +22,23 @@ use Livewire\Volt\Component;
 
 new #[Layout('layouts.app')] class extends Component
 {
+    /** Class, today's mark and the newest report card, from the school the child is in a class at. */
+    private function schoolDay(User $child, Collection $schoolIds): array
+    {
+        $enrolment = ClassEnrolment::where('student_user_id', $child->id)->whereIn('school_id', $schoolIds)->whereNull('ended_on')->with('schoolClass')->first();
+        $mark = $enrolment === null ? null : AttendanceMark::where('student_user_id', $child->id)
+            ->whereHas('sheet', fn ($q) => $q->where('school_class_id', $enrolment->school_class_id)->whereDate('day', SchoolErpAccess::today()))->value('mark');
+
+        return [
+            'look' => Look::forStudent($child),
+            'class' => $enrolment?->schoolClass->label(),
+            'class_id' => $enrolment?->school_class_id,
+            'school_id' => $enrolment?->school_id,
+            'mark' => $mark,
+            'card' => $enrolment === null ? null : app(SchoolExamService::class)->cardsOf($child->id, $enrolment->school_id)->first(),
+        ];
+    }
+
     public function with(): array
     {
         $user = Auth::user();
@@ -55,7 +79,13 @@ new #[Layout('layouts.app')] class extends Component
                             'label' => __($goal->statusLabel()),
                         ])->all()
                     : [],
+                'never_asked' => ! ConsentRecord::where('student_user_id', $child->id)->exists(),
+                ...$this->schoolDay($child, $mySchools->where('status', 'verified')->where('student_user_id', $child->id)->pluck('school_id')),
                 'health_consent' => $consent->hasConsent($child->id, 'physical_health'),
+                // Schools where this parent is the child's guardian and the child is, or was, in a class.
+                'school_records' => ClassEnrolment::where('student_user_id', $child->id)
+                    ->whereIn('school_id', $mySchools->where('status', 'verified')->where('student_user_id', $child->id)->pluck('school_id'))
+                    ->distinct()->pluck('school_id')->all(),
                 // Open follow-ups are surfaced on the dashboard rather than
                 // only inside the record: a screening finding nobody acted on
                 // is exactly what a parent needs pushed at them.
@@ -74,14 +104,38 @@ new #[Layout('layouts.app')] class extends Component
             default => ['title' => __('Something not right at school?'), 'text' => __('Raise it privately. The school sees that a verified parent raised it, never who.'), 'href' => route('complaints.create'), 'action' => __('Report a problem')],
         };
 
+        // What needs an answer from this parent, most pressing first. A
+        // complaint is here only when it waits for them.
+        $needs = collect();
+
+        if ($mySchools->isEmpty() || ! $mySchools->contains('status', 'verified')) {
+            $needs->push(['icon' => 'school', ...$next]);
+        }
+
+        foreach ($myComplaints->whereIn('status', ['action_taken', 'school_responded']) as $complaint) {
+            $needs->push(['icon' => 'chat', 'title' => __('Has the school solved this?'), 'text' => $complaint->subject, 'href' => route('complaints.show', $complaint), 'action' => __('Read and answer')]);
+        }
+
+        foreach ($myChildren as $child) {
+            if ($child['open_followups'] > 0 && $child['health_consent']) {
+                $needs->push(['icon' => 'heart', 'title' => $child['name'], 'text' => trans_choice(':count health follow-up still open.|:count health follow-ups still open.', $child['open_followups']), 'href' => route('health.show', $child['id']), 'action' => __('Health record')]);
+            }
+        }
+
+        // One page answers for every child, so it is one thing to do.
+        $unasked = $myChildren->where('never_asked', true)->pluck('name');
+
+        if ($unasked->isNotEmpty()) {
+            $needs->push(['icon' => 'shield', 'title' => __('What may the school keep about :name?', ['name' => $unasked->join(', ')]), 'text' => __('Nothing is saved unless you say yes. You can change your mind later.'), 'href' => route('consent.manage'), 'action' => __('Read and answer')]);
+        }
+
         return [
+            'needs' => $needs,
+            'openComplaint' => $openComplaint,
             'myComplaints' => $myComplaints,
             'mySchools' => $mySchools,
             'myChildren' => $myChildren,
-            'next' => $next,
-            'openCount' => $myComplaints->whereNotIn('status', ['resolved', 'closed'])->count(),
             'firstName' => Str::before(trim($user->name), ' ') ?: $user->name,
-            'today' => now('Asia/Kolkata')->format('j M Y'),
         ];
     }
 
@@ -91,78 +145,61 @@ new #[Layout('layouts.app')] class extends Component
     }
 }; ?>
 
-<div>
-    <x-slot name="header">
-        <p class="k-eyebrow"><x-k-icon name="users" /> {{ __('Parent Dashboard') }}</p>
+<div class="look-home" data-look="family">
+    <header class="look-hello"><div>
         <h1>{{ __('Namaste, :name', ['name' => $firstName]) }}</h1>
-        <p class="edu-page-head__lead">{{ $today }}</p>
-    </x-slot>
+        <p>{{ $needs->isEmpty() ? __('Nothing needs you now') : trans_choice(':count thing needs you|:count things need you', $needs->count()) }}</p>
+    </div></header>
 
-    <div class="edu-dash">
-        <section class="k-card edu-next" aria-labelledby="next-title">
-            <p class="k-chip k-chip--accent k-chip--plain">{{ __('Next step') }}</p>
-            <h2 id="next-title">{{ $next['title'] }}</h2>
-            <p>{{ $next['text'] }}</p>
-            <a href="{{ $next['href'] }}" wire:navigate class="k-btn">{{ $next['action'] }} <x-k-icon name="arrow-right" /></a>
-        </section>
+    <div class="look-stack">
+        @foreach ($needs as $need)
+            <section class="look-need" wire:key="need-{{ $loop->index }}">
+                <x-edu-icon :name="$need['icon']" />
+                <div><h2>{{ $need['title'] }}</h2><p>{{ $need['text'] }}</p></div>
+                <a href="{{ $need['href'] }}" wire:navigate class="look-btn">{{ $need['action'] }}</a>
+            </section>
+        @endforeach
 
-        <ul class="k-stats edu-stats" role="list" aria-label="{{ __('At a glance') }}">
-            <li class="k-stat">
-                <span class="k-stat__value">{{ $myChildren->count() }}</span>
-                <span class="k-stat__label">{{ __('Children linked') }}</span>
-            </li>
-            <li class="k-stat">
-                <span class="k-stat__value">{{ $mySchools->where('status', 'verified')->count() }}</span>
-                <span class="k-stat__label">{{ __('Schools approved') }}</span>
-            </li>
-            <li class="k-stat">
-                <span class="k-stat__value">{{ $openCount }}</span>
-                <span class="k-stat__label">{{ __('Complaints still open') }}</span>
-            </li>
-        </ul>
+        <x-new-notices />
 
-        <section aria-labelledby="children-title">
-            <div class="edu-section-bar">
-                <h2 id="children-title">{{ __('My Children') }}</h2>
-                <a href="{{ route('consent.manage') }}" wire:navigate class="k-link-arrow">{{ __('Consent settings') }} <x-k-icon name="arrow-right" /></a>
-            </div>
+        <section id="children" aria-labelledby="children-title" class="look-stack__part">
+            <div class="look-bar-head"><h2 id="children-title">{{ __('My Children') }}</h2><a href="{{ route('consent.manage') }}" wire:navigate>{{ __('Consent settings') }}</a></div>
             @if ($myChildren->isEmpty())
-                <div class="k-card k-empty edu-empty--compact">
-                    <span class="k-picon"><x-k-icon name="users" /></span>
-                    <p>{{ __('No child linked to your account yet. Once a school verifies your link to your child, their growth record appears here.') }}</p>
-                </div>
+                <div class="look-card"><p>{{ __('No child linked to your account yet. Once a school verifies your link to your child, their growth record appears here.') }}</p></div>
             @else
-                <ul class="k-statuslist" role="list">
+                <ul class="look-children" role="list">
                     @foreach ($myChildren as $child)
-                        <li class="k-statusrow" wire:key="child-{{ $child['id'] }}">
-                            <span class="k-avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr($child['name'], 0, 1)) }}</span>
-                            <div class="min-w-0">
-                                <h3>{{ $child['name'] }}</h3>
-                                <div class="k-statusrow__meta">
-                                    @if ($child['growth_consent'])
-                                        <span class="k-chip k-chip--success">{{ __('Growth tracking on') }}</span>
-                                    @else
-                                        <span class="k-chip k-chip--warning">{{ __('Growth tracking off') }}</span>
-                                    @endif
-                                    @if ($child['health_consent'] && $child['open_followups'] > 0)
-                                        <span class="k-chip k-chip--warning">{{ trans_choice(':count health follow-up still open.|:count health follow-ups still open.', $child['open_followups']) }}</span>
-                                    @endif
-                                </div>
-                                @unless ($child['growth_consent'])
-                                    <p class="mt-1">{{ __('Growth tracking is off — nothing is being collected.') }}</p>
-                                @endunless
+                        <li class="look-card" wire:key="child-{{ $child['id'] }}">
+                            <div class="look-child">
+                                {{-- The badge wears the colours of the child's own home screen. --}}
+                                <span class="look-child__badge" data-look="{{ $child['look'] }}" aria-hidden="true">{{ mb_strtoupper(mb_substr($child['name'], 0, 1)) }}</span>
+                                <div><h3>{{ $child['name'] }}</h3>@if ($child['class'])<p>{{ __('Class :grade', ['grade' => $child['class']]) }}</p>@endif</div>
+                                @if ($child['mark'])
+                                    <p class="look-child__mark {{ $child['mark'] === 'absent' ? 'look-child__mark--absent' : '' }}"><x-edu-icon :name="['present' => 'check', 'late' => 'clock', 'absent' => 'close', 'leave' => 'calendar'][$child['mark']]" />{{ ['present' => __('Present today'), 'late' => __('Late today'), 'absent' => __('Absent today'), 'leave' => __('On leave today')][$child['mark']] }}</p>
+                                @endif
                             </div>
-                            <div class="k-statusrow__action edu-actions">
+                            @if ($child['card'])
+                                <a href="{{ route('school-erp.report-card', $child['card']) }}" wire:navigate class="look-line">{{ __(':exam report card', ['exam' => $child['card']->exam->name]) }}<x-edu-icon name="arrow-right" /></a>
+                            @endif
+                            <div class="look-actions">
+                                @if ($child['school_id'])
+                                    <a href="{{ route('school-erp.student', [$child['school_id'], $child['id']]) }}#leave" class="look-soft" aria-label="{{ __('Ask for leave for :name', ['name' => $child['name']]) }}">{{ __('Ask for leave') }}</a>
+                                    <a href="{{ route('school-erp.timetable', ['school' => $child['school_id'], 'class' => $child['class_id']]) }}" wire:navigate class="look-soft" aria-label="{{ __('Timetable of :name', ['name' => $child['name']]) }}">{{ __('Timetable') }}</a>
+                                @endif
+                                @foreach ($child['school_records'] as $schoolId)
+                                    <a href="{{ route('school-erp.student', [$schoolId, $child['id']]) }}" wire:navigate class="look-soft" aria-label="{{ __('School record of :name', ['name' => $child['name']]) }}">{{ __('School record') }}</a>
+                                @endforeach
+                                <a href="{{ route('school-erp.history', $child['id']) }}" wire:navigate class="look-soft" aria-label="{{ __('History of :name', ['name' => $child['name']]) }}">{{ __('History') }}</a>
                                 @if ($child['growth_consent'])
-                                    <a href="{{ route('growth.show', $child['id']) }}" wire:navigate class="k-btn k-btn--soft" aria-label="{{ __('View growth record of :name', ['name' => $child['name']]) }}">{{ __('View growth') }}</a>
-                                @else
-                                    <a href="{{ route('consent.manage') }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Review consent') }}</a>
+                                    <a href="{{ route('growth.show', $child['id']) }}" wire:navigate class="look-soft" aria-label="{{ __('View growth record of :name', ['name' => $child['name']]) }}">{{ __('View growth') }}</a>
                                 @endif
                                 @if ($child['health_consent'])
-                                    <a href="{{ route('health.show', $child['id']) }}" wire:navigate class="k-btn k-btn--secondary" aria-label="{{ __('Health record of :name', ['name' => $child['name']]) }}">{{ __('Health record') }}</a>
+                                    <a href="{{ route('health.show', $child['id']) }}" wire:navigate class="look-soft" aria-label="{{ __('Health record of :name', ['name' => $child['name']]) }}">{{ __('Health record') }}</a>
                                 @endif
                             </div>
-
+                            @unless ($child['growth_consent'])
+                                <p class="look-note">{{ __('Growth tracking is off — nothing is being collected.') }}</p>
+                            @endunless
                             @if ($child['growth_consent'])
                                 <div class="edu-goals">
                                     @if (count($child['goals']))
@@ -186,51 +223,12 @@ new #[Layout('layouts.app')] class extends Component
             @endif
         </section>
 
-        <div class="edu-dash__split">
-            <section class="k-card edu-panel" aria-labelledby="schools-title">
-                <div class="edu-panel__head">
-                    <h2 id="schools-title">{{ __('My Schools') }}</h2>
-                    <a href="{{ route('schools.index') }}" wire:navigate class="k-link-arrow">{{ __('Find School') }} <x-k-icon name="arrow-right" /></a>
-                </div>
-                @if ($mySchools->isEmpty())
-                    <p class="edu-none">{{ __('No linked schools yet. Use "Find School" to link one.') }}</p>
-                @else
-                    <ul class="edu-rows" role="list">
-                        @foreach ($mySchools as $rel)
-                            <li>
-                                <div class="edu-rows__main">
-                                    <a href="{{ route('schools.show', $rel->school_id) }}" wire:navigate class="edu-rows__title k-link">{{ $rel->school->name }}</a>
-                                    <p class="edu-rows__sub">{{ $rel->school->city }}</p>
-                                </div>
-                                <span class="k-chip {{ $rel->status === 'verified' ? 'k-chip--success' : ($rel->status === 'rejected' ? 'k-chip--danger' : 'k-chip--warning') }}">{{ __(ucfirst($rel->status)) }}</span>
-                            </li>
-                        @endforeach
-                    </ul>
-                @endif
-            </section>
-
-            <section class="k-card edu-panel edu-panel--quiet" aria-labelledby="retaliation-title">
-                <span class="k-picon k-picon--sm"><x-k-icon name="shield" /></span>
-                <h2 id="retaliation-title" class="edu-panel__title mt-3">{{ __('Facing pressure after a complaint?') }}</h2>
-                <p>{{ __('Facing pressure or unfair treatment after raising a concern? Report it separately; it is reviewed first.') }}</p>
-                <a href="{{ route('retaliation.create') }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Report Retaliation') }}</a>
-            </section>
-        </div>
-
-        <section class="k-card edu-panel" aria-labelledby="exams-title">
-            <span class="k-picon k-picon--sm"><x-k-icon name="check" /></span>
-            <h2 id="exams-title" class="edu-panel__title mt-3">{{ __('Competitive exams') }}</h2>
-            <p>{{ __('See your child’s report cards. They are also sent to your confirmed email.') }}</p>
-            <div class="edu-actions">
-                <a href="{{ route('competitive-exams.index') }}" wire:navigate class="k-btn k-btn--soft">{{ __('See results') }}</a>
-            </div>
-        </section>
-
-        <section class="k-card edu-panel" aria-labelledby="complaints-title">
-            <div class="edu-panel__head">
-                <h2 id="complaints-title">{{ __('My Complaints') }}</h2>
-                <a href="{{ route('complaints.create') }}" wire:navigate class="k-link-arrow">{{ __('Report a problem') }} <x-k-icon name="arrow-right" /></a>
-            </div>
+        <section class="look-card" aria-labelledby="complaints-title">
+            <div class="look-bar-head"><h2 id="complaints-title">{{ __('My Complaints') }}</h2><a href="{{ route('complaints.create') }}" wire:navigate>{{ __('Report a problem') }}</a></div>
+            <p>{{ __('Raise it privately. The school sees that a verified parent raised it, never who.') }}</p>
+            @if ($openComplaint)
+                <p><strong>{{ $openComplaint->subject }}.</strong> {{ __('Status: :status. See what has happened since.', ['status' => __(ucfirst(str_replace('_', ' ', $openComplaint->status)))]) }}</p>
+            @endif
             @if ($myComplaints->isEmpty())
                 <p class="edu-none">{{ __("You haven't submitted any complaints.") }}</p>
             @else
@@ -246,6 +244,26 @@ new #[Layout('layouts.app')] class extends Component
                     @endforeach
                 </ul>
             @endif
+            <p class="look-note">{{ __('Facing pressure or unfair treatment after raising a concern? Report it separately; it is reviewed first.') }} <a href="{{ route('retaliation.create') }}" wire:navigate>{{ __('Report Retaliation') }}</a></p>
+        </section>
+
+        <section class="look-card" aria-labelledby="schools-title">
+            <div class="look-bar-head"><h2 id="schools-title">{{ __('My Schools') }}</h2><a href="{{ route('schools.index') }}" wire:navigate>{{ __('Find School') }}</a></div>
+                @if ($mySchools->isEmpty())
+                    <p class="edu-none">{{ __('No linked schools yet. Use "Find School" to link one.') }}</p>
+                @else
+                    <ul class="edu-rows" role="list">
+                        @foreach ($mySchools as $rel)
+                            <li>
+                                <div class="edu-rows__main">
+                                    <a href="{{ route('schools.show', $rel->school_id) }}" wire:navigate class="edu-rows__title k-link">{{ $rel->school->name }}</a>
+                                    <p class="edu-rows__sub">{{ $rel->school->city }}</p>
+                                </div>
+                                <span class="k-chip {{ $rel->status === 'verified' ? 'k-chip--success' : ($rel->status === 'rejected' ? 'k-chip--danger' : 'k-chip--warning') }}">{{ __(ucfirst($rel->status)) }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
         </section>
     </div>
 </div>

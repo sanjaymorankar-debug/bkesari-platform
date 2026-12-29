@@ -1,7 +1,17 @@
 <?php
 
 use App\Models\AnonymousIdentity;
+use App\Models\ClassEnrolment;
+use App\Models\School;
 use App\Models\StudentSchoolRelationship;
+use App\Services\AttendanceService;
+use App\Services\ExamAccessService;
+use App\Services\SchoolErpAccess;
+use App\Services\SchoolExamService;
+use App\Services\TimetableService;
+use App\Support\Look;
+use App\Support\Menu;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -41,14 +51,31 @@ new #[Layout('layouts.app')] class extends Component
             default => ['title' => __('My growth'), 'text' => __('What you are doing well, and what you are working on this term.'), 'href' => route('growth.show', $user->id), 'action' => __('Open my growth')],
         };
 
+        $look = Look::forStudent($user);
+        $schoolId = Menu::schoolFor($user, 'student');
+        $school = $schoolId ? School::find($schoolId) : null;
+        $class = $school ? app(SchoolErpAccess::class)->currentClass($user->id, $school->id) : null;
+        $todayDate = SchoolErpAccess::today();
+
         return [
+            'look' => $look,
+            'school' => $school,
+            'schoolClass' => $class,
+            'verified' => $mySchools->contains('status', 'verified'),
+            // The timetable knows periods, not clock times, so nothing here says "now".
+            'lessons' => $class ? app(TimetableService::class)->forClass($class)->where('weekday', Carbon::parse($todayDate)->isoWeekday())->sortBy('period')->values() : collect(),
+            'closed' => $class ? app(AttendanceService::class)->closedReason($school, $todayDate) : null,
+            'papers' => $look === Look::LITTLE ? collect() : app(ExamAccessService::class)->papersFor($user)->whereDoesntHave('attempts', fn ($q) => $q->where('student_user_id', $user->id)->whereNotNull('submitted_at'))->orderByRaw("case when kind = 'topic' then 0 else 1 end")->orderByDesc('published_at')->limit(2)->get()->filter(fn ($p, int $i): bool => $i === 0 || $p->isShort()),
+            'card' => $school ? app(SchoolExamService::class)->cardsOf($user->id, $school->id)->first() : null,
+            'own' => ! $user->isSchoolMade(),
+            'openReport' => $openReport,
+            'date' => now('Asia/Kolkata')->locale(app()->getLocale()),
+            'schoolRecords' => ClassEnrolment::where('student_user_id', $user->id)->distinct()->pluck('school_id')->all(),
             'myComplaints' => $myComplaints,
             'mySchools' => $mySchools,
             'steps' => $steps,
             'stepsDone' => $stepsDone,
             'continue' => $continue,
-            'unread' => $user->unreadNotifications()->count(),
-            'today' => now('Asia/Kolkata')->format('j M Y'),
             'firstName' => Str::before(trim($user->name), ' ') ?: $user->name,
         ];
     }
@@ -59,110 +86,44 @@ new #[Layout('layouts.app')] class extends Component
     }
 }; ?>
 
-<div>
-    <x-slot name="header">
-        <p class="k-eyebrow"><x-k-icon name="education" /> {{ __('My Dashboard') }}</p>
-        <h1>{{ __('Namaste, :name', ['name' => $firstName]) }}</h1>
-        <p class="edu-page-head__lead">{{ $today }}</p>
-    </x-slot>
+<div class="look-home" data-look="{{ $look }}">
+    @include('livewire.dashboards.student.'.$look)
 
-    <div class="edu-dash">
-        <div class="edu-dash__split edu-dash__split--wide">
-            <section class="k-card edu-next" aria-labelledby="continue-title">
-                <p class="k-chip k-chip--accent k-chip--plain">{{ __('Continue') }}</p>
+    {{-- What every age has below its own picture of the day. --}}
+    <div class="look-stack">
+        @if (! $verified || $openReport)
+            <section class="look-card" aria-labelledby="continue-title">
                 <h2 id="continue-title">{{ $continue['title'] }}</h2>
                 <p>{{ $continue['text'] }}</p>
-                <a href="{{ $continue['href'] }}" wire:navigate class="k-btn">{{ $continue['action'] }} <x-k-icon name="arrow-right" /></a>
-            </section>
-
-            <section class="k-card edu-setup" aria-labelledby="setup-title">
-                <div class="k-ring shrink-0" style="--p: {{ (int) round($stepsDone / count($steps) * 100) }}" role="img"
-                    aria-label="{{ __('Getting started: :done of :total steps done', ['done' => $stepsDone, 'total' => count($steps)]) }}">
-                    <span aria-hidden="true">{{ $stepsDone }}/{{ count($steps) }}</span>
-                </div>
-                <div>
-                    <h2 id="setup-title" class="edu-panel__title">{{ __('Getting started') }}</h2>
-                    <ul class="edu-checklist" role="list">
+                <a href="{{ $continue['href'] }}" wire:navigate class="look-btn">{{ $continue['action'] }} <x-edu-icon name="arrow-right" /></a>
+                @unless ($verified)
+                    <ol class="look-steps">
                         @foreach ($steps as $step)
-                            <li class="{{ $step['done'] ? 'is-done' : '' }}">
-                                <x-k-icon :name="$step['done'] ? 'check' : 'pending'" class="k-icon--sm" />
-                                <span>{{ $step['label'] }}<span class="k-sr-only">: {{ $step['done'] ? __('done') : __('not yet') }}</span></span>
-                            </li>
+                            <li @class(['is-done' => $step['done']])><x-edu-icon :name="$step['done'] ? 'check' : 'pending'" /><span>{{ $step['label'] }}<span class="k-sr-only">: {{ $step['done'] ? __('done') : __('not yet') }}</span></span></li>
                         @endforeach
-                    </ul>
-                </div>
+                    </ol>
+                @endunless
             </section>
-        </div>
+        @endif
 
-        <ul class="k-stats edu-stats" role="list" aria-label="{{ __('Today') }}">
-            <li class="k-stat relative">
-                <span class="k-stat__value">{{ $unread }}</span>
-                <span class="k-stat__label"><a href="{{ route('notifications.index') }}" wire:navigate class="k-link edu-cover">{{ trans_choice(':count new notification|:count new notifications', $unread) }}</a></span>
-            </li>
-            <li class="k-stat">
-                <span class="k-stat__value">{{ $myComplaints->whereNotIn('status', ['resolved', 'closed'])->count() }}</span>
-                <span class="k-stat__label">{{ trans_choice(':count report still open|:count reports still open', $myComplaints->whereNotIn('status', ['resolved', 'closed'])->count()) }}</span>
-            </li>
-        </ul>
+        <x-new-notices />
 
-        <div class="edu-dash__split">
-            <section class="k-card edu-panel" aria-labelledby="growth-title">
-                <span class="k-picon k-picon--sm"><x-k-icon name="sprout" /></span>
-                <h2 id="growth-title" class="edu-panel__title mt-3">{{ __('My Growth') }}</h2>
-                <p>{{ __("What you're doing well, what you're working on, and what you're interested in. This is yours — it isn't a grade, and nobody is ranked by it.") }}</p>
-                <div class="edu-actions">
-                    <a href="{{ route('growth.show', Auth::id()) }}" wire:navigate class="k-btn k-btn--soft">{{ __('My Growth') }}</a>
-                    <a href="{{ route('career.show', Auth::id()) }}" wire:navigate class="k-btn k-btn--secondary">{{ __('My Interests') }}</a>
-                </div>
-            </section>
+        @if ($look !== \App\Support\Look::LITTLE)
+            <nav class="look-links" aria-label="{{ __('More for you') }}">
+                @if ($own)
+                    <a href="{{ route('growth.show', Auth::id()) }}" wire:navigate><x-edu-icon name="sprout" />{{ __('My Growth') }}</a>
+                    <a href="{{ route('career.show', Auth::id()) }}" wire:navigate><x-edu-icon name="heart" />{{ __('My Interests') }}</a>
+                @endif
+                @foreach ($schoolRecords as $schoolId)
+                    <a href="{{ route('school-erp.student', [$schoolId, Auth::id()]) }}" wire:navigate><x-edu-icon name="atip" />{{ __('Attendance and results') }}</a>
+                @endforeach
+                <a href="{{ route('help') }}" wire:navigate><x-edu-icon name="hand" />{{ __('Get help') }}</a>
+            </nav>
+        @endif
 
-            <section class="k-card edu-panel" aria-labelledby="report-title">
-                <span class="k-picon k-picon--sm"><x-k-icon name="shield" /></span>
-                <h2 id="report-title" class="edu-panel__title mt-3">{{ __('Report a Problem') }}</h2>
-                <p>{{ __("If something isn't right at school — teaching, safety, bullying, anything — you can report it privately. The school never sees your name, only that a verified student reported it.") }}</p>
-                <div class="edu-actions">
-                    <a href="{{ route('complaints.create') }}" wire:navigate class="k-btn k-btn--soft">{{ __('Report a Problem') }}</a>
-                    <a href="{{ route('retaliation.create') }}" wire:navigate class="k-btn k-btn--secondary">{{ __('Report Retaliation') }}</a>
-                </div>
-            </section>
-        </div>
-
-        <section class="k-card edu-panel" aria-labelledby="exams-title">
-            <span class="k-picon k-picon--sm"><x-k-icon name="check" /></span>
-            <h2 id="exams-title" class="edu-panel__title mt-3">{{ __('Competitive exams') }}</h2>
-            <p>{{ __('200-question papers for your class, Std 4 to 12.') }}</p>
-            <div class="edu-actions">
-                <a href="{{ route('competitive-exams.index') }}" wire:navigate class="k-btn k-btn--soft">{{ __('Open exams') }}</a>
-            </div>
-        </section>
-
-        <section class="k-card edu-panel" aria-labelledby="school-title">
-            <div class="edu-panel__head">
-                <h2 id="school-title">{{ __('My School') }}</h2>
-                <a href="{{ route('schools.index') }}" wire:navigate class="k-link-arrow">{{ __('Find School') }} <x-k-icon name="arrow-right" /></a>
-            </div>
-            @if ($mySchools->isEmpty())
-                <p class="edu-none">{{ __('No linked school yet. Use "Find School" to link one.') }}</p>
-            @else
-                <ul class="edu-rows" role="list">
-                    @foreach ($mySchools as $rel)
-                        <li>
-                            <div class="edu-rows__main">
-                                <a href="{{ route('schools.show', $rel->school_id) }}" wire:navigate class="edu-rows__title k-link">{{ $rel->school->name }}</a>
-                                <p class="edu-rows__sub">{{ $rel->school->city }}</p>
-                            </div>
-                            <span class="k-chip {{ $rel->status === 'verified' ? 'k-chip--success' : ($rel->status === 'rejected' ? 'k-chip--danger' : 'k-chip--warning') }}">{{ __(ucfirst($rel->status)) }}</span>
-                        </li>
-                    @endforeach
-                </ul>
-            @endif
-        </section>
-
-        <section class="k-card edu-panel" aria-labelledby="reports-title">
-            <h2 id="reports-title" class="edu-panel__title">{{ __('My Reports') }}</h2>
-            @if ($myComplaints->isEmpty())
-                <p class="edu-none">{{ __("You haven't submitted any reports.") }}</p>
-            @else
+        @if ($myComplaints->isNotEmpty())
+            <section class="look-card" aria-labelledby="reports-title">
+                <h2 id="reports-title">{{ __('My Reports') }}</h2>
                 <ul class="edu-rows" role="list">
                     @foreach ($myComplaints as $complaint)
                         <li class="edu-rows__item--link">
@@ -174,7 +135,11 @@ new #[Layout('layouts.app')] class extends Component
                         </li>
                     @endforeach
                 </ul>
-            @endif
-        </section>
+            </section>
+        @endif
+
+        @foreach ($mySchools->where('status', '!=', 'verified') as $rel)
+            <p class="look-note">{{ $rel->school->name }}: {{ __(ucfirst($rel->status)) }}</p>
+        @endforeach
     </div>
 </div>

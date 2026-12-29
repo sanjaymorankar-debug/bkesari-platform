@@ -38,7 +38,8 @@ new class extends Component
             // built-in administrator keeps its own (D-036): it is how their
             // username finds the same row every time.
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)->ignore($user->id),
-                BuiltinAdmins::isBuiltin($user) ? Rule::in([$user->email]) : new NotReservedEmail],
+                // A school-made account changes its address where a code proves it (account.own).
+                BuiltinAdmins::isBuiltin($user) || $user->isSchoolMade() ? Rule::in([$user->email]) : new NotReservedEmail],
             'mobile' => ['nullable', 'string', 'max:20', function (string $attribute, mixed $value, Closure $fail) use ($user): void {
                 $normalized = IndianMobile::normalize($value);
                 if ($normalized === null) {
@@ -48,7 +49,7 @@ new class extends Component
                 }
             }],
         ], [
-            'email.in' => __('A built-in administrator account keeps its email address.'),
+            'email.in' => $user->isSchoolMade() ? 'Use “Make this account my own” to add your own email address.' : __('A built-in administrator account keeps its email address.'),
         ]);
 
         $validated['mobile'] = filled($validated['mobile'] ?? null) ? IndianMobile::normalize($validated['mobile']) : null;

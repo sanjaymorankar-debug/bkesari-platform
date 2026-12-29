@@ -26,7 +26,7 @@ edu-tester agent".
 | Education's own sign-in, the hub's signed identity, the shell's endpoints, languages | `edu/config/session.php`, `edu/routes/auth.php`, `edu/app/Livewire/Forms/LoginForm.php`, `edu/app/Services/{EmailSignIn,MobileSignIn}.php`, `edu/app/Support/{SignInCodes,BuiltinAdmins,HubIdentity}.php`, `edu/app/Rules/NotReservedEmail.php`, `edu/app/Mail/SignInCodeMail.php`, `edu/config/mail.php`, `edu/app/Http/Controllers/{ShellController,Auth/SignOutController}.php`, `edu/app/Http/Middleware/{SetLocale,HubIdentitySignIn}.php`, `edu/lang/*.json` | Laravel |
 | Serving under `/edu/`, and whose forwarded address counts | `edu/app/Providers/AppServiceProvider.php`, `edu/app/Routing/BasePathRedirector.php`, `edu/bootstrap/app.php`, `edu/app/Http/Middleware/TrustHubProxy.php`, `edu/config/services.php` (`hub`) | Laravel |
 | Database settings for Neon | `edu/config/database.php`, `edu/app/Database/PostgresConnector.php`, `edu/app/Providers/DatabaseServiceProvider.php` | Laravel, pdo_pgsql |
-| Schema and demo data | `edu/database/migrations/` (73), `edu/database/seeders/` | Laravel migrations, PostgreSQL 16 |
+| Schema and demo data | `edu/database/migrations/` (77), `edu/database/seeders/` | Laravel migrations, PostgreSQL 16 |
 | Hand-run SQL | `database/edu/01`–`04_*.sql`, `edu/database/sql/*.sql` | PostgreSQL |
 | PHPUnit suite | `edu/tests/Unit`, `edu/tests/Feature` (`edu/phpunit.xml`) | PHPUnit 12 |
 | Smoke and check scripts | `edu/tests/smoke/` | bash, Python 3, Node + Playwright |
@@ -177,7 +177,7 @@ Run in order, from `edu/`. Each row's command is literal; the "passes when" colu
 | 6 | S2 | `php artisan test --testsuite=Unit` | all pass |
 | 7 | S3a | `php artisan test` (SQLite, in memory) | all pass; exactly the 5 skips section 5 names (`vendor/bin/phpunit --display-skipped` lists them) |
 | 8 | S3a | `DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=bk_edu_test DB_USERNAME=bk_edu DB_PASSWORD=$BK_EDU_PASS php artisan test` | all pass, **0 skipped** |
-| 9 | S3b | `DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_test" php artisan migrate:fresh --seed --force`, then `psql "$PG:5432/bk_edu_test" -Atc "select (select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'), (select count(*) from migrations), (select count(*) from users), (select count(*) from schools), (select count(*) from complaints), (select extname from pg_extension where extname='citext')"` | exit 0; `80\|73\|289\|20\|100\|citext` |
+| 9 | S3b | `DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_test" php artisan migrate:fresh --seed --force`, then `psql "$PG:5432/bk_edu_test" -Atc "select (select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'), (select count(*) from migrations), (select count(*) from users), (select count(*) from schools), (select count(*) from complaints), (select extname from pg_extension where extname='citext')"` | exit 0; `99\|77\|289\|20\|100\|citext` |
 | 10 | S3c | the SQL load, below | every file exit 0; `compare_schema.py` prints `schemas match` (it refuses a dump with no `CREATE TABLE`, so a failed `pg_dump` cannot pass); re-running 02 and 03 exits 0; `migrate --pretend` says `Nothing to migrate` |
 | 11 | S3d | the incremental scripts, below | every file exit 0; `compare_schema.py` prints `schemas match` |
 | 12 | S4 | `npm ci && rm -rf /tmp/edu-build && npx vite build --outDir /tmp/edu-build --emptyOutDir && diff -r /tmp/edu-build public/build` | `diff` prints nothing: the committed build is exactly what the sources produce |
@@ -216,7 +216,7 @@ that stopped at migration 40):
 ```bash
 psql -d postgres -c 'DROP DATABASE IF EXISTS bk_edu_sql' -c 'CREATE DATABASE bk_edu_sql OWNER bk_edu'   # as a superuser
 export DB_CONNECTION=pgsql DB_URL="$PG:5432/bk_edu_sql"
-php artisan migrate --force && php artisan migrate:rollback --step=33 --force   # 40 migrations left (73 - 33)
+php artisan migrate --force && php artisan migrate:rollback --step=37 --force   # 40 migrations left (77 - 37)
 # --step is (total migrations - 40): bump it with every migration added, or the first script
 # below hits a table the extra migration already created.
 for f in 2026_09_02_student_growth_career_modules 2026_09_03_school_core_udise_fees_facilities \
@@ -225,9 +225,9 @@ for f in 2026_09_02_student_growth_career_modules 2026_09_03_school_core_udise_f
          2026_12_27_competitive_exams 2026_12_28_exam_topics_and_report_emails; do
   psql "$PG:5432/bk_edu_sql?sslmode=require" -q -v ON_ERROR_STOP=1 -1 -f database/sql/$f.sql > /dev/null || echo "FAIL $f"
 done
-php artisan migrate --force                     # runs only the migrations after the scripts (6: citext,
+php artisan migrate --force                     # runs only the migrations after the scripts (10: citext,
                                                 # hub_user_id, mobile, decision attribution,
-                                                # status-history clear, hub_role)
+                                                # status-history clear, hub_role, school ERP, school exams, ERP office, class teacher check)
 unset DB_CONNECTION DB_URL
 pg_dump --schema-only --no-owner --no-privileges "$PG:5432/bk_edu_sql" > /tmp/edu-incremental.sql
 python3 tests/smoke/compare_schema.py /tmp/edu-migrated.sql /tmp/edu-incremental.sql
@@ -353,6 +353,17 @@ same with `DB_CONNECTION=pgsql` and the suite database), plus S7.1 when the bed 
 | EDU-CR-23 | Competitive exams: marks add up option by option and never go below 0 for a question; the exam page never shows which options are correct; one sitting on the server's clock; a child's marks reach only the child, their guardian and their school's setters; topic and class figures cover only the viewer's own school; a report card is emailed once, only to a verified guardian's confirmed address | `CompetitiveExamTest`, `ExamScreensTest`, `StarterExamPaperTest` |
 | EDU-CR-24 | A browser cannot call the methods a page is rendered with (`with`, `rendering`, `rendered`), so it is only ever sent what the page shows | `BrowserCallsTest`, `ExamScreensTest` |
 | EDU-CR-25 | Every official decision is logged against the person who took it, and cannot be forged by mass assignment; no audit row ever names a *submitter* (or their IP) alongside their complaint or feedback — staff and officers acting officially are named | `ExamVerifiedStandingTest` (the same standing guards exam marks); `AuditLoggingTest` (14 tests, mutation-tested — including a dual-role actor, the case the blanket invariant test was blind to); `NotificationsTest::test_rejecting_a_relationship_notifies_nobody` |
+| EDU-CR-26 | School ERP: only the school's own management sets up classes; a child's attendance, leave and report cards open only to the child, a guardian verified at that school, the management and the teachers of that class, never an officer or a system admin; a teacher marks today only, and a change to an earlier day keeps its reason; another record's address answers "not found"; nobody decides their own child's leave; the class teacher compares names with marks before publishing, again if a subject goes back; whoever entered marks cannot publish them, and a published mark changes only through a second person, with the old report card kept | `SchoolErpTest`, `SchoolExamTest` |
+| EDU-CR-27 | A sign-in a school made (`users.managed_by_school_id`) opens only what the school may see anyway: never complaints, ratings, growth, health or data requests, and a new page is closed until it is put on `LimitSchoolMadeAccounts`' list. The first password must be changed; only the school that made it can reset it, and nobody at the school once the student confirms an email of their own, which also replaces the password. One-time passwords are never stored, logged or kept in a page's state. The user name domain takes no sign-up, code or reset | `SchoolErpOfficeTest` |
+| EDU-CR-28 | An import saves all rows or none; a second record with the name and birth date of a student already at the school needs a person to say they are two children; the new year starts once, in one step, with every student planned and no draft exam left behind; no class, teacher or room is in two places at once; a notice reaches only its audience; an Aadhaar number is refused in a file or a notice | `SchoolErpOfficeTest` |
+| EDU-CR-29 | The look and menu (`App\Support\Look`, `App\Support\Menu`) follow the class, then the age: `little` Std 1 to 3, `explorer` 4 to 7, `teen` 8 to 12, `family` parents, `work` teachers and offices. A phone bar holds at most four places and More; every link in a menu opens for the person who sees it, a school-made account included; Help is one tap from every student home; no home shows points, ranks or scores of a child, or says "now" while the timetable has no clock times; the office's search finds only its own students | `LookTest`, `OwnAccountTest` |
+| EDU-CR-30 | Only the paper-setting team (and the system admin) writes exam papers, never anyone who works at a school; the team sees no child's marks. A short paper opens to a class only when the teacher of that subject marks its topic completed. A teacher sees online results of the classes they teach and no others; class reports are sent once, when nobody can still be writing; right answers wait until the school's last class has closed | `ExamsInTheErpTest`, `CompetitiveExamTest` |
+| EDU-CR-31 | A complaint that is not solved in time, or whose action did not solve it, reaches the next of four authorities; nobody who works at the school or made the complaint is its officer; emails and officers' pages never carry the name, email or anonymous reference; a complaint kept from the school is in nothing the school sees | `ComplaintRouteTest` |
+| EDU-CR-32 | One person has one voice about a teacher or school in 30 days; nothing shows below 5 people, nor a statement under 3; a teacher never reads the texts; older ratings are not shown to the school | `RatingsTest` |
+| EDU-CR-33 | A teacher completes chapters in the order the team confirmed and no other, in any order before that; a chapter taught again gives a paper the class has not had, or none | `SyllabusTest` |
+| EDU-CR-34 | A student's history (each year's class, attendance, report cards and papers) stays from the first class to the last and opens to the student, a guardian verified for them and the schools' own staff, each school its own part; an earlier year can be chosen for school exams, class reports and progress reports; no student, and no teacher with classes, can delete their account; online exam records are not erased on request until the student has passed out | `StudentHistoryTest` |
+| EDU-CR-35 | A teacher's question reaches no student before the team approves it, and a teacher reads no question but their own; marks follow the setter's choice (one, several or none right); the level follows the answers, a miss brings easier questions on the same part, unreached questions count as not answered, and reports use the questions each student was given; the team can approve the waiting questions of a chapter together, only those it was shown | `QuestionBankTest` |
+| EDU-CR-36 | A published school report card, and each correction of it, is emailed once to each guardian verified at that school, at a confirmed address only; publishing does not wait for mail, a failure is tried again for over a day, and only the guardian can ask for it again | `SchoolReportEmailTest` |
 
 ### R3 — change-area map
 
@@ -632,6 +643,57 @@ S3c's schema comparison and S3d match (6,055 lines, 73 CHECKs). S3b's demo seed,
 **Two error pages fixed, 2026-12-28**: 730 tests (`ParentChildAndInvitationTest` +1, `ExamScreensTest` +1; the second
 only bites on PostgreSQL).
 
+**School ERP release 1, 2026-12-28**: 744 tests (`SchoolErpTest` 15, `SchoolExamTest` 7), 95 tables, 75 migrations,
+9 more routes. Same macOS setup: S3a SQLite 738 passed, 6 skipped; S3a PostgreSQL 742 passed, 1 skipped, 1 failed (the
+same `pdo_pgsql` check). S3b `95|75|289|20|100`; S3c's schema comparison matches (7,269 lines, 78 CHECKs). S3d, S4,
+S5, S6 and S7 were **not** run on it.
+
+**School ERP release 2, 2026-12-28**: 764 tests (`SchoolErpOfficeTest` 19, and 1 that came with `/edu/exam`), 99 tables,
+76 migrations, 6 more routes. Same macOS setup: S3a SQLite 758 passed, 6 skipped; S3a PostgreSQL 762 passed, 1 skipped,
+1 failed (the same `pdo_pgsql` check). S3b `99|76|289|20|100`; S3c's schema comparison matches (7,607 lines, 79 CHECKs).
+By hand in a browser: a school adds a student, who signs in with the slip, chooses a password, is kept out of
+complaints, and makes the account their own. S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Student record safeguards, 2026-12-28**: 767 tests, 99 tables, 77 migrations. S3a SQLite 761 passed, 6 skipped; S3a
+PostgreSQL 765 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison matches (7,617 lines).
+S3b, S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Menus and homes by age, 2026-12-28**: 779 tests (`LookTest` 12), 99 tables, 77 migrations, 1 more route (`/help`).
+S3a SQLite 773 passed, 6 skipped; S3a PostgreSQL 777 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). The full
+runs first had one more failure on each, `CompetitiveExamTest`'s old menu label; the label check was changed to the new
+names and that file re-run on both. By hand in a browser at 375 px: the homes of Std 2, 6 and 10, a parent, a teacher
+and an office, More, and the parent's home in Marathi and the Std 6 home in Hindi; at 1280 px the office and Std 6 in
+light and dark. Text contrast measured in both themes on the homes of the three students, the parent and the teacher:
+none under 4.5:1 (3:1 for large text); text over pictures is not in that count. S3b, S3c, S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**School ERP and new homes merged with main, 2026-12-28**: 786 tests. S3a SQLite 780 passed, 6 skipped; S3a PostgreSQL
+784 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check).
+
+**Every numbered address, 2026-12-28**: 789 tests (`NumberedAddressTest`, 3), the school ERP's addresses included.
+
+**School sign-ins through the hub (D-053), 2026-12-28**: 796 tests (`SchoolHubSignInTest` 7), 2 more routes (`/hub/*`), no migration.
+S3a SQLite 790 passed, 6 skipped; S3a PostgreSQL 794 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check).
+
+**Exams on the school's records, 2026-12-28**: 815 tests (`ExamsInTheErpTest` 17), 102 tables, 78 migrations, 6 more routes. S3a
+SQLite 809 passed, 6 skipped; S3a PostgreSQL 813 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison
+matches (7,883 lines). By hand in a browser: a teacher completes a topic, a student answers, the sweep reports to the teacher; the
+team's topic list; management sets a paper for a class. S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Reports, ratings and the four levels of a complaint, 2026-12-28**: 838 tests (`ComplaintRouteTest` 13, `RatingsTest` 8), 104 tables,
+79 migrations. S3a SQLite 832 passed, 6 skipped; S3a PostgreSQL 836 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema
+comparison matches (8,043 lines). By hand in a browser: a parent rates and complains, the district officer acts, vigilance follows.
+S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Syllabus order and teach again, 2026-12-28**: 842 tests (`SyllabusTest` 4), 80 migrations. S3a SQLite 836 passed, 6 skipped; S3a
+PostgreSQL 840 passed, 1 skipped, 1 failed (the same `pdo_pgsql` check). S3c's schema comparison matches (8,048 lines). Hub: 238
+passed. S3d, S4, S5, S6 and S7 were **not** run on it.
+
+**Student history, 2026-12-28**: 852 tests (`StudentHistoryTest` 10), no migration. S3a SQLite 846 passed, 6 skipped; S3a PostgreSQL 850 passed, 1 skipped, 1 failed on the development Mac (`NeonReadinessTest`, prepared statements; passes on GitHub).
+
+**Online exam erasure waits for pass-out, 2026-12-28**: 854 tests (`StudentHistoryTest` 12), no migration. S3a SQLite 848 passed, 6 skipped; S3a PostgreSQL 852 passed, 1 skipped, 1 failed (the same `NeonReadinessTest` check, development Mac only).
+
+**Question bank and difficulty engine, 2026-12-28**: 897 tests (`QuestionBankTest` 43), 81 migrations. S3a SQLite 891 passed, 6 skipped; S3a PostgreSQL 895 passed, 1 skipped, 1 failed (the same `NeonReadinessTest`, on the development Mac only). S3b, the rollback and S3c's load of the regenerated `01_edu_schema.sql` passed. The template, approval and a whole adaptive paper were tried in Chromium at 1024 and 375 px.
+
 Pint's baseline list (14 files since 17 Nov 2026, when `bootstrap/app.php` was made clean with the
 hub identity sign-in): `app/Routing/BasePathRedirector.php`,
 `bootstrap/providers.php`, `database/seeders/FacilitySeeder.php`,
@@ -779,3 +841,9 @@ VERDICT: PASS | FAIL | BLOCKED
   (owner-approved update to Laravel 13.38.0), and `symfony/mime`'s CVE-2026-45070 by the update
   to 7.4.22 (4 Nov 2026); `npm audit`'s 5 dev-tooling advisories remain.
 - Everything in `TESTING.md`'s "What's not tested" and `ROADMAP.md`'s deferred list.
+
+**School report cards by email, 2026-12-29**: 907 tests (`SchoolReportEmailTest` 8), 82 migrations. S3a SQLite 897 passed, 10 skipped; S3a PostgreSQL 901 passed, 5 skipped, 1 failed (the same `NeonReadinessTest`, on the development Mac only).
+
+**School-made sign-ins and remarks, 2026-12-29** (PR 60 merged with main): 909 tests (`SchoolErpOfficeTest` +1, `SchoolExamTest` +1), no migration. S3a SQLite 903 passed, 6 skipped.
+
+**edu-tester on that, 2026-12-29**: 913 tests (`SchoolErpOfficeTest` +2, `ComplaintRouteTest` +1, `SchoolHubSignInTest` +1), no migration. S3a SQLite 907 passed, 6 skipped.

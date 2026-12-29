@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\HubIdentitySignIn;
+use App\Http\Middleware\LimitSchoolMadeAccounts;
 use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\TrustHubProxy;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
@@ -60,6 +61,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // would discard it as tampered.
         $middleware->encryptCookies(except: ['k_lang']);
         $middleware->appendToGroup('web', SetLocale::class);
+
+        // A sign-in a school made opens school pages only, and its first
+        // password is changed before anything else.
+        $middleware->appendToGroup('web', LimitSchoolMadeAccounts::class);
 
         $middleware->alias([
             'role' => RoleMiddleware::class,

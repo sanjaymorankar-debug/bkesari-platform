@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Services\StudentHistoryService;
+
 /**
  * Spec sections 21 and 40 — retention periods per data category, and which
  * categories a data-subject erasure request can actually reach.
@@ -21,6 +23,10 @@ namespace App\Support;
  * When something cannot be erased, the platform must say so plainly and give
  * the reason, rather than quietly not doing it.
  *
+ * **What can be erased only later.** A category with `while_studying` is part
+ * of a student's school history: it is kept until they have passed out, and a
+ * request made after that can remove it.
+ *
  * **Retention periods are a starting position, not legal advice.** They are
  * held here so they can be reviewed in one place, and every one of them should
  * be checked against the deployment state's own record-keeping rules before
@@ -32,7 +38,8 @@ class DataRetention
      * category => [
      *   label, retention_years (null = kept while the relationship lasts),
      *   erasable (can a data-subject request remove it?),
-     *   basis (why it is kept / why it cannot be erased)
+     *   basis (why it is kept / why it cannot be erased),
+     *   while_studying (optional: why a request must wait until the student has passed out)
      * ]
      */
     public const CATEGORIES = [
@@ -73,6 +80,28 @@ class DataRetention
             'retention_years' => 3,
             'erasable' => true,
             'basis' => 'Kept so a family can look back over recent papers; of little use after that.',
+            'while_studying' => 'Part of the student\'s school history, so kept until they have passed out. '
+                .'You can ask again after that.',
+        ],
+        'student_leave' => [
+            'label' => 'Leave requests and their reasons',
+            'retention_years' => 1,
+            'erasable' => true,
+            'basis' => 'Only needed for the school year; a reason can touch on a child\'s health.',
+        ],
+        'attendance' => [
+            'label' => 'Attendance register',
+            'retention_years' => 7,
+            'erasable' => false,
+            'basis' => 'Part of the school\'s own register, which it has to be able to show. A wrong mark '
+                .'is corrected by the school, with the reason kept.',
+        ],
+        'school_exams' => [
+            'label' => 'School exam marks and report cards',
+            'retention_years' => 7,
+            'erasable' => false,
+            'basis' => 'Part of the school\'s academic record, which the child may need for a transfer or '
+                .'admission later. A wrong mark is corrected through a correction request.',
         ],
         'feedback' => [
             'label' => 'Ratings and feedback you submitted',
@@ -136,6 +165,23 @@ class DataRetention
         return self::CATEGORIES[$category]['erasable'] ?? false;
     }
 
+    /** Why this category must be kept for this person today, or null when a request can remove it. */
+    public static function reasonToKeep(string $category, int $subjectUserId): ?string
+    {
+        if (! self::isErasable($category)) {
+            return self::basis($category);
+        }
+
+        $reason = self::whileStudying($category);
+
+        return $reason !== null && app(StudentHistoryService::class)->isStudying($subjectUserId) ? $reason : null;
+    }
+
+    public static function whileStudying(string $category): ?string
+    {
+        return self::CATEGORIES[$category]['while_studying'] ?? null;
+    }
+
     public static function label(string $category): string
     {
         return self::CATEGORIES[$category]['label'] ?? $category;
@@ -151,8 +197,10 @@ class DataRetention
     {
         $years = self::CATEGORIES[$category]['retention_years'] ?? null;
 
-        return $years === null
-            ? 'Kept as a permanent record'
-            : $years.' '.($years === 1 ? 'year' : 'years');
+        return match (true) {
+            $years === null => 'Kept as a permanent record',
+            self::whileStudying($category) !== null => 'until the student has passed out, then '.$years.' years',
+            default => $years.' '.($years === 1 ? 'year' : 'years'),
+        };
     }
 }

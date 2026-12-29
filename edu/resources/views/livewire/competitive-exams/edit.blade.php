@@ -2,6 +2,7 @@
 
 use App\Models\CompetitiveExam;
 use App\Models\ExamQuestion;
+use App\Models\ExamTopic;
 use App\Services\ExamAccessService;
 use App\Services\ExamPaperService;
 use Illuminate\Support\Facades\Auth;
@@ -21,6 +22,10 @@ new #[Layout('layouts.app')] class extends Component
     public string $duration = '';
 
     public string $instructions = '';
+
+    public string $order = 'adaptive';
+
+    public string $difficulty = '2';
 
     /** Null while adding a new question. */
     public ?int $questionId = null;
@@ -53,7 +58,7 @@ new #[Layout('layouts.app')] class extends Component
 
     private function authorizeSetter(): void
     {
-        abort_unless(app(ExamAccessService::class)->canManage(Auth::user(), $this->exam), 403, 'You can only change papers for your own school.');
+        abort_unless(app(ExamAccessService::class)->canManage(Auth::user(), $this->exam), 403, 'Only the paper-setting team can write papers.');
     }
 
     private function fillDetails(): void
@@ -61,6 +66,7 @@ new #[Layout('layouts.app')] class extends Component
         $this->title = $this->exam->title;
         $this->duration = (string) $this->exam->duration_minutes;
         $this->instructions = (string) $this->exam->instructions;
+        $this->order = $this->exam->question_order;
     }
 
     public function saveDetails(): void
@@ -72,12 +78,14 @@ new #[Layout('layouts.app')] class extends Component
             'title' => ['required', 'string', 'max:150'],
             'duration' => ['required', 'integer', 'between:10,480'],
             'instructions' => ['nullable', 'string', 'max:2000'],
+            'order' => ['required', 'in:'.implode(',', array_keys(CompetitiveExam::ORDERS))],
         ]);
 
         $this->exam->update([
             'title' => $data['title'],
             'duration_minutes' => (int) $data['duration'],
             'instructions' => $data['instructions'] ?: null,
+            'question_order' => $data['order'],
         ]);
         $this->flash = 'Details saved.';
     }
@@ -87,6 +95,12 @@ new #[Layout('layouts.app')] class extends Component
         $this->resetValidation();
         $this->questionId = null;
         $this->questionText = $this->description = $this->explanation = '';
+
+        if ($this->exam->isShort()) {
+            $this->subject = (string) $this->exam->topic?->subject;
+            $this->topic = (string) $this->exam->topic?->name;
+        }
+
         $this->options = array_fill(0, ExamQuestion::OPTIONS_PER_QUESTION, ['text' => '', 'is_correct' => false, 'marks' => '0']);
     }
 
@@ -100,6 +114,7 @@ new #[Layout('layouts.app')] class extends Component
         $this->subject = $question->subject;
         $this->topic = (string) $question->topic;
         $this->answerType = $question->answer_type;
+        $this->difficulty = (string) $question->difficulty;
         $this->questionText = $question->question_text;
         $this->description = (string) $question->description;
         $this->explanation = (string) $question->explanation;
@@ -129,6 +144,7 @@ new #[Layout('layouts.app')] class extends Component
             'subject' => ['required', 'string', 'max:60'],
             'topic' => ['nullable', 'string', 'max:80'],
             'answerType' => ['required', 'in:'.implode(',', array_keys(ExamQuestion::ANSWER_TYPES))],
+            'difficulty' => ['required', 'in:'.implode(',', array_keys(ExamQuestion::LEVELS))],
             'questionText' => ['required', 'string', 'max:2000'],
             'description' => ['nullable', 'string', 'max:1000'],
             'explanation' => ['nullable', 'string', 'max:2000'],
@@ -145,6 +161,7 @@ new #[Layout('layouts.app')] class extends Component
             'topic' => trim((string) $data['topic']) ?: null,
             'answer_type' => $data['answerType'],
             'question_text' => $data['questionText'],
+            'difficulty' => (int) $data['difficulty'],
             'description' => trim((string) $data['description']) ?: null,
             'explanation' => $data['explanation'] ?: null,
         ], array_map(fn (array $o): array => [
@@ -170,7 +187,8 @@ new #[Layout('layouts.app')] class extends Component
     {
         $this->authorizeSetter();
         $papers->publish($this->exam);
-        $this->flash = 'Published. Students in Std '.$this->exam->standard.' can now sit this paper.';
+        $this->flash = $this->exam->isShort() ? 'Published. A class gets it when its teacher marks the topic completed.'
+            : 'Published. Every student in Std '.$this->exam->standard.' can now practise with it, and schools can set it for a class.';
     }
 
     public function returnToDraft(ExamPaperService $papers): void
@@ -178,6 +196,14 @@ new #[Layout('layouts.app')] class extends Component
         $this->authorizeSetter();
         $papers->returnToDraft($this->exam);
         $this->flash = 'Back in draft. Students cannot see it until you publish again.';
+    }
+
+    public function addFromPapers(ExamPaperService $papers): void
+    {
+        $this->authorizeSetter();
+        $added = $papers->fillFromPapers($this->exam, 10);
+        $this->flash = $added === 0 ? 'No more questions on this topic in the other papers. Write your own below.'
+            : "Added {$added} questions from other papers. Read each one before you publish.";
     }
 
     public function deletePaper(ExamPaperService $papers): void
@@ -202,10 +228,15 @@ new #[Layout('layouts.app')] class extends Component
                     && $wrong->every(fn ($o): bool => (float) $o->marks >= 0);
             })->count(),
             'questions' => $this->exam->questions()->with('options')->paginate(20),
-            'needed' => CompetitiveExam::QUESTIONS_PER_EXAM,
+            'short' => $this->exam->isShort(),
+            'ready' => $this->exam->hasEnoughQuestions($all->count()),
+            'needed' => $this->exam->isShort() ? implode(' to ', CompetitiveExam::TOPIC_QUESTIONS) : CompetitiveExam::QUESTIONS_PER_EXAM,
             'topics' => $all->pluck('topic')->filter()->unique()->sort()->values(),
             'noTopic' => $all->whereNull('topic')->count(),
-            'subjects' => ['Mathematics', 'Reasoning', 'Science', 'English', 'General knowledge', 'Social science', 'Computer science'],
+            // The subjects of the team's own topic list first, then the usual ones.
+            'subjects' => ExamTopic::where('standard', $this->exam->standard)->orderBy('subject')->distinct()->pluck('subject')
+                ->concat(['Mathematics', 'Reasoning', 'Science', 'English', 'General knowledge', 'Social science', 'Computer science'])
+                ->unique(fn (string $s): string => mb_strtolower($s))->values(),
             'formMarks' => collect($this->options)->where('is_correct', true)->sum(fn (array $o): float => (float) $o['marks']),
         ];
     }
@@ -220,9 +251,7 @@ new #[Layout('layouts.app')] class extends Component
     <div class="py-8 max-w-5xl mx-auto sm:px-6 lg:px-8 space-y-6">
         <div class="flex flex-wrap gap-6 text-sm">
             <a href="{{ route('competitive-exams.index') }}" wire:navigate class="text-indigo-600 hover:underline">All papers</a>
-            @if ($exam->isPublished() && $exam->school_id && in_array($exam->school_id, app(ExamAccessService::class)->setterSchoolIds(Auth::user()), true))
-                <a href="{{ route('competitive-exams.results', $exam) }}" wire:navigate class="text-indigo-600 hover:underline">Results and analysis</a>
-            @endif
+            <a href="{{ route('competitive-exams.topics', ['standard' => $exam->standard]) }}" wire:navigate class="text-indigo-600 hover:underline">Syllabus and short papers</a>
         </div>
 
         @if ($flash)
@@ -233,15 +262,17 @@ new #[Layout('layouts.app')] class extends Component
         <div class="bg-white rounded-lg shadow p-6">
             <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                    <div class="text-2xl font-bold text-gray-900">{{ $count }} of {{ $needed }} questions</div>
-                    <div class="text-sm text-gray-600">Std {{ $exam->standard }} &middot; {{ $fullMarks }} marks in all &middot; {{ $exam->isPublished() ? 'Published' : 'Draft' }}</div>
+                    <div class="text-2xl font-bold text-gray-900">{{ $exam->isFromBank() ? $exam->bank_questions : $count }}{{ $short ? ' questions' : " of {$needed} questions" }}</div>
+                    <div class="text-sm text-gray-600">@if ($short) Short paper on {{ $exam->topic?->name ?? 'a removed topic' }}, needs {{ $needed }} questions &middot; @endif Std {{ $exam->standard }} &middot; {{ $fullMarks }} marks in all &middot; {{ $exam->isPublished() ? 'Published' : 'Draft' }}</div>
                 </div>
                 <div class="flex flex-wrap gap-3">
-                    @if ($exam->isPublished())
+                    @if ($exam->isFromBank())
+                        <a href="{{ route('competitive-exams.bank', ['standard' => $exam->standard, 'subject' => $exam->topic?->subject, 'chapter' => $exam->exam_topic_id]) }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Its questions, in the bank</a>
+                    @elseif ($exam->isPublished())
                         <button type="button" wire:click="returnToDraft" class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Return to draft</button>
                     @else
                         <button type="button" wire:click="deletePaper" wire:confirm="Delete this draft and all its questions? This cannot be undone." class="px-4 py-2 text-sm rounded border border-gray-300 text-red-600 hover:bg-gray-50">Delete draft</button>
-                        <button type="button" wire:click="publish" @disabled($count !== $needed) class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">Publish</button>
+                        <button type="button" wire:click="publish" @disabled(! $ready) class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">Publish</button>
                     @endif
                 </div>
             </div>
@@ -254,6 +285,13 @@ new #[Layout('layouts.app')] class extends Component
                 <p class="mt-4 text-sm text-gray-600">{{ $noTopic }} {{ Str::plural('question', $noTopic) }} {{ $noTopic === 1 ? 'has' : 'have' }} no topic. The analysis will count {{ $noTopic === 1 ? 'it' : 'them' }} under the subject instead.</p>
             @endif
         </div>
+
+        @if ($short && ! $exam->isPublished())
+            <div class="bg-white rounded-lg shadow p-6 flex flex-wrap items-center justify-between gap-4">
+                <p class="text-sm text-gray-600">Start from questions on {{ $exam->topic?->name }} in the platform's other papers, or write your own.</p>
+                <x-erp-button type="button" quiet wire:click="addFromPapers" wire:loading.attr="disabled">Add 10 questions</x-erp-button>
+            </div>
+        @endif
 
         @unless ($exam->isPublished())
             <form wire:submit="saveDetails" class="bg-white rounded-lg shadow p-6 space-y-4">
@@ -275,21 +313,27 @@ new #[Layout('layouts.app')] class extends Component
                     <textarea wire:model="instructions" id="instructions" rows="2" class="w-full rounded border-gray-300 text-sm"></textarea>
                     @error('instructions') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 </div>
+                <div>
+                    <label for="order" class="block text-sm font-medium text-gray-700 mb-1">Questions</label>
+                    <select wire:model="order" id="order" class="w-full rounded border-gray-300 text-sm">@foreach (CompetitiveExam::ORDERS as $key => $label) <option value="{{ $key }}">{{ $label }}</option> @endforeach</select>
+                    <p class="text-xs text-gray-600 mt-1">A paper that adjusts also draws on the approved questions of the <a href="{{ route('competitive-exams.bank', ['standard' => $exam->standard]) }}" wire:navigate class="text-indigo-600 hover:underline">question bank</a>.</p>
+                    @error('order') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                </div>
                 <button type="submit" class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Save details</button>
             </form>
 
             <form wire:submit="saveQuestion" id="question-form" x-data x-on:question-opened.window="$el.scrollIntoView()" class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h3 class="font-semibold text-gray-900">{{ $questionId ? 'Edit question' : 'Add a question' }}</h3>
-                <div class="grid sm:grid-cols-3 gap-4">
+                <div class="grid sm:grid-cols-4 gap-4">
                     <div>
                         <label for="subject" class="block text-sm font-medium text-gray-700 mb-1">Subject</label>
-                        <input type="text" wire:model="subject" id="subject" list="subjects" maxlength="60" class="w-full rounded border-gray-300 text-sm">
+                        <input type="text" wire:model="subject" id="subject" list="subjects" @disabled($short) maxlength="60" class="w-full rounded border-gray-300 text-sm">
                         <datalist id="subjects">@foreach ($subjects as $s) <option value="{{ $s }}"></option> @endforeach</datalist>
                         @error('subject') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label for="topic" class="block text-sm font-medium text-gray-700 mb-1">Topic</label>
-                        <input type="text" wire:model="topic" id="topic" list="topics" maxlength="80" aria-describedby="topic-hint" class="w-full rounded border-gray-300 text-sm">
+                        <input type="text" wire:model="topic" id="topic" list="topics" @disabled($short) maxlength="80" aria-describedby="topic-hint" class="w-full rounded border-gray-300 text-sm">
                         <datalist id="topics">@foreach ($topics as $t) <option value="{{ $t }}"></option> @endforeach</datalist>
                         <p id="topic-hint" class="text-xs text-gray-600 mt-1">Used to show how students did on each topic.</p>
                         @error('topic') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
@@ -299,6 +343,10 @@ new #[Layout('layouts.app')] class extends Component
                         <select wire:model.live="answerType" id="answerType" class="w-full rounded border-gray-300 text-sm">
                             @foreach (ExamQuestion::ANSWER_TYPES as $key => $label) <option value="{{ $key }}">{{ $label }}</option> @endforeach
                         </select>
+                    </div>
+                    <div>
+                        <label for="difficulty" class="block text-sm font-medium text-gray-700 mb-1">Level</label>
+                        <select wire:model="difficulty" id="difficulty" class="w-full rounded border-gray-300 text-sm">@foreach (ExamQuestion::LEVELS as $key => $label) <option value="{{ $key }}">{{ $label }}</option> @endforeach</select>
                     </div>
                 </div>
                 <div>
@@ -353,7 +401,7 @@ new #[Layout('layouts.app')] class extends Component
                     <div class="flex items-start justify-between gap-4">
                         <div class="flex-1">
                             <p class="text-sm font-medium text-gray-900">{{ $question->position }}. {{ $question->question_text }}</p>
-                            <p class="text-xs text-gray-500 mt-1">{{ $question->subject }}{{ $question->topic ? ', '.$question->topic : '' }} &middot; {{ ExamQuestion::ANSWER_TYPES[$question->answer_type] }} &middot; {{ $question->fullMarks() }} marks</p>
+                            <p class="text-xs text-gray-500 mt-1">{{ $question->subject }}{{ $question->topic ? ', '.$question->topic : '' }} &middot; {{ ExamQuestion::ANSWER_TYPES[$question->answer_type] }} &middot; {{ ExamQuestion::LEVELS[$question->difficulty] }} &middot; {{ $question->fullMarks() }} marks</p>
                             @if ($question->description) <p class="text-sm text-gray-600 mt-1 whitespace-pre-line">{{ $question->description }}</p> @endif
                         </div>
                         @unless ($exam->isPublished())
@@ -373,7 +421,7 @@ new #[Layout('layouts.app')] class extends Component
                     </ul>
                 </div>
             @empty
-                <p class="text-sm text-gray-500">No questions yet.</p>
+                <p class="text-sm text-gray-500">{{ $exam->isFromBank() ? 'Each student gets questions from the bank.' : 'No questions yet.' }}</p>
             @endforelse
             <div class="mt-4">{{ $questions->links() }}</div>
         </div>

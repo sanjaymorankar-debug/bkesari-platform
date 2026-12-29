@@ -37,6 +37,24 @@
     });
   }
 
+  const invitation = document.querySelector('[data-invitation]');
+  if (invitation) {
+    invitation.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('iv-err');
+      const btn = invitation.querySelector('button[type=submit]');
+      err.textContent = '';
+      btn.setAttribute('aria-busy', 'true');
+      try {
+        await post('/hub/api/access/invitation', { token: invitation.getAttribute('data-invitation') });
+        location.href = invitation.getAttribute('data-next');
+      } catch (ex) {
+        err.textContent = ex.message;
+        btn.removeAttribute('aria-busy');
+      }
+    });
+  }
+
   const out = document.querySelector('[data-signout-btn]');
   if (out) {
     out.addEventListener('click', async () => {

@@ -2,19 +2,22 @@
 
 use App\Models\CompetitiveExam;
 use App\Models\ExamAttempt;
+use App\Models\ExamClassSetting;
 use App\Models\ParentSchoolRelationship;
 use App\Models\School;
 use App\Services\ExamAccessService;
 use App\Services\ExamAttemptService;
 use App\Services\ExamPaperService;
 use App\Services\ExamReportCardService;
+use App\Services\QuestionBankService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 /**
  * One front door for competitive exams: students see papers to sit, guardians
- * see their children's marks, setters see the papers they write.
+ * see their children's marks, teachers and school management see the reports,
+ * and the paper-setting team writes the papers.
  */
 new #[Layout('layouts.app')] class extends Component
 {
@@ -24,37 +27,21 @@ new #[Layout('layouts.app')] class extends Component
 
     public string $duration = '180';
 
-    /** '' is a platform paper, which only a system admin may write. */
-    public string $schoolId = '';
-
     public string $copyId = '';
 
-    public function mount(ExamAccessService $access, ExamAttemptService $attempts): void
+    public function mount(ExamAttemptService $attempts): void
     {
         $attempts->submitExpired();
-        $this->schoolId = (string) ($access->setterSchoolIds(Auth::user())[0] ?? '');
     }
 
-    /** The school a new paper belongs to, checked against what this user may set for. */
-    private function targetSchool(): ?int
+    private function authorizeSetter(): void
     {
-        $user = Auth::user();
-
-        if ($this->schoolId === '') {
-            abort_unless($user->hasRole('system_admin'), 403, 'Only a system admin can write platform papers.');
-
-            return null;
-        }
-
-        abort_unless(in_array((int) $this->schoolId, app(ExamAccessService::class)->setterSchoolIds($user), true), 403,
-            'You can only write papers for your own school.');
-
-        return (int) $this->schoolId;
+        abort_unless(app(ExamAccessService::class)->canSet(Auth::user()), 403, 'Only the paper-setting team can write papers.');
     }
 
     public function create(): void
     {
-        $schoolId = $this->targetSchool();
+        $this->authorizeSetter();
 
         $data = $this->validate([
             'title' => ['required', 'string', 'max:150'],
@@ -63,7 +50,6 @@ new #[Layout('layouts.app')] class extends Component
         ]);
 
         $exam = CompetitiveExam::create([
-            'school_id' => $schoolId,
             'title' => $data['title'],
             'standard' => (int) $data['standard'],
             'duration_minutes' => (int) $data['duration'],
@@ -75,22 +61,20 @@ new #[Layout('layouts.app')] class extends Component
 
     public function copy(ExamPaperService $papers): void
     {
-        $schoolId = $this->targetSchool();
+        $this->authorizeSetter();
         $this->validate(['copyId' => ['required', 'integer']], [], ['copyId' => 'paper']);
 
-        // A platform paper, or one of the same setter's own.
         $source = CompetitiveExam::findOrFail((int) $this->copyId);
-        abort_unless($source->school_id === null || app(ExamAccessService::class)->canManage(Auth::user(), $source), 403);
 
-        $this->redirectRoute('competitive-exams.edit', $papers->copy($source, $schoolId, Auth::user()), navigate: true);
+        $this->redirectRoute('competitive-exams.edit', $papers->copy($source, null, Auth::user()), navigate: true);
     }
 
     public function with(ExamAccessService $access): array
     {
         $user = Auth::user();
-        $schoolIds = $access->setterSchoolIds($user);
-        $isAdmin = $user->hasRole('system_admin');
-        $isSetter = $isAdmin || $schoolIds !== [];
+        $schoolIds = $access->staffSchoolIds($user);
+        $isSetter = $access->canSet($user);
+        $manages = $access->managedSchoolIds($user) !== [];
 
         $children = $user->hasRole('parent')
             ? ParentSchoolRelationship::where('user_id', $user->id)->where('status', 'verified')
@@ -98,17 +82,19 @@ new #[Layout('layouts.app')] class extends Component
             : collect();
 
         $papers = $user->hasRole('student')
-            ? $access->papersFor($user)->withCount('questions')->orderBy('title')->get()
+            ? $access->papersFor($user)->withCount('questions')->orderByRaw("case when kind = 'topic' then 0 else 1 end")->orderBy('title')->get()
             : CompetitiveExam::query()->whereRaw('1 = 0')->get();
         $myAttempts = ExamAttempt::where('student_user_id', $user->id)->with('exam')->latest('started_at')->get()->keyBy('competitive_exam_id');
 
         return [
             'isStudent' => $user->hasRole('student'),
             'teaches' => $schoolIds !== [],
-            'manages' => $access->managedSchoolIds($user) !== [],
+            'manages' => $manages,
             'isSetter' => $isSetter,
-            'isAdmin' => $isAdmin,
+            'writesBank' => app(QuestionBankService::class)->canWrite($user),
             'papers' => $papers,
+            'closing' => $access->closingTimes($user, $papers->modelKeys()),
+            'comingUp' => $user->hasRole('student') ? $access->comingUpFor($user) : collect(),
             'myAttempts' => $myAttempts,
             // A child who has moved up a class still finds last year's marks.
             'pastAttempts' => $myAttempts->except($papers->modelKeys())->filter(fn (ExamAttempt $a): bool => $a->isSubmitted()),
@@ -117,18 +103,19 @@ new #[Layout('layouts.app')] class extends Component
             'isParent' => $user->hasRole('parent'),
             'getsEmail' => app(ExamReportCardService::class)->canEmail($user),
             'managed' => $isSetter
-                ? CompetitiveExam::when(! $isAdmin, fn ($q) => $q->whereIn('school_id', $schoolIds))
-                    ->with('school:id,name')->withCount(['questions', 'attempts'])->latest('id')->get()
+                ? CompetitiveExam::where('kind', 'full')->with('school:id,name')->withCount(['questions', 'attempts'])->latest('id')->get()
                 : collect(),
-            // Platform papers this setter's own students have started.
-            'satPlatformPapers' => $schoolIds === [] ? collect()
-                : CompetitiveExam::whereNull('school_id')
-                    ->whereIn('id', $access->attemptsVisibleToSetter($user)->select('competitive_exam_id'))
+            // Full papers the school can set for its classes, or has.
+            'toSet' => $manages ? CompetitiveExam::where('kind', 'full')->where('status', 'published')
+                ->where(fn ($q) => $q->whereNull('school_id')->orWhereIn('school_id', $schoolIds))->orderBy('standard')->orderBy('id')->get() : collect(),
+            // Every paper this person's own students have sat.
+            'satPapers' => $schoolIds === [] ? collect()
+                : CompetitiveExam::where('kind', 'full')->whereIn('id', $access->attemptsVisibleToStaff($user)->select('competitive_exam_id'))
                     ->orderBy('standard')->orderBy('id')->get(['id', 'title', 'standard']),
+            'topicSchools' => School::whereIn('id', $schoolIds)->orderBy('name')->get(['id', 'name']),
             'platformPapers' => $isSetter
-                ? CompetitiveExam::whereNull('school_id')->orderBy('standard')->orderBy('id')->get(['id', 'title', 'standard'])
+                ? CompetitiveExam::where('kind', 'full')->orderBy('standard')->orderBy('id')->get(['id', 'title', 'standard'])
                 : collect(),
-            'schools' => School::whereIn('id', $schoolIds)->orderBy('name')->get(['id', 'name']),
         ];
     }
 }; ?>
@@ -143,8 +130,16 @@ new #[Layout('layouts.app')] class extends Component
         @if ($teaches)
             <nav aria-label="Results" class="bg-white rounded-lg shadow p-6 flex flex-wrap gap-3">
                 <a href="{{ route('competitive-exams.analysis') }}" wire:navigate class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Topics and classes</a>
+                @foreach ($topicSchools as $s) <a href="{{ route('school-erp.topics', $s) }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Syllabus{{ $topicSchools->count() > 1 ? ', '.$s->name : '' }}</a> @endforeach
                 @if ($manages) <a href="{{ route('competitive-exams.school') }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Results for the whole school</a> @endif
             </nav>
+        @endif
+
+        @if ($writesBank)
+            <div class="bg-white rounded-lg shadow p-6 flex flex-wrap items-center justify-between gap-4">
+                <p class="text-sm text-gray-700">{{ $isSetter ? 'Questions by chapter and level, from the team and from teachers.' : 'Write questions for your chapters. Students get them once the paper-setting team has approved them.' }}</p>
+                <a href="{{ route('competitive-exams.bank') }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Question bank</a>
+            </div>
         @endif
 
         @if ($isStudent)
@@ -156,7 +151,7 @@ new #[Layout('layouts.app')] class extends Component
                     <div wire:key="paper-{{ $paper->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0">
                         <div>
                             <div class="text-sm font-medium text-gray-900">{{ $paper->title }}</div>
-                            <div class="text-xs text-gray-500">Std {{ $paper->standard }} &middot; {{ $paper->questions_count }} questions &middot; {{ $paper->duration_minutes }} minutes</div>
+                            <div class="text-xs text-gray-500">Std {{ $paper->standard }} &middot; {{ $paper->length() }} questions &middot; {{ $paper->duration_minutes }} minutes @isset ($closing[$paper->id]) &middot; closes {{ ExamClassSetting::at($closing[$paper->id]) }} @endisset</div>
                         </div>
                         @if ($attempt?->isSubmitted())
                             <a href="{{ route('competitive-exams.result', $attempt) }}" wire:navigate class="px-4 py-2 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">See result</a>
@@ -167,6 +162,16 @@ new #[Layout('layouts.app')] class extends Component
                 @empty
                     <p class="text-sm text-gray-500">No paper is open for you yet. Papers appear once your school has verified you in Std 4 to 12 and a paper for your class is published.</p>
                 @endforelse
+
+                @if ($comingUp->isNotEmpty())
+                    <h4 class="font-medium text-gray-900 mt-6 mb-2">Coming up</h4>
+                    @foreach ($comingUp as $set)
+                        <div wire:key="coming-{{ $set->id }}" class="py-3 border-b last:border-0">
+                            <div class="text-sm text-gray-900">{{ $set->exam->title }}</div>
+                            <div class="text-xs text-gray-600">{{ $set->when() }} &middot; {{ $set->exam->duration_minutes }} minutes</div>
+                        </div>
+                    @endforeach
+                @endif
 
                 @if ($pastAttempts->isNotEmpty())
                     <h4 class="font-medium text-gray-900 mt-6 mb-2">Earlier papers</h4>
@@ -184,7 +189,7 @@ new #[Layout('layouts.app')] class extends Component
             <div class="bg-white rounded-lg shadow p-6">
                 <h3 class="font-semibold text-gray-900 mb-1">Your children's report cards</h3>
                 <p class="text-sm text-gray-600 mb-4">
-                    @if ($getsEmail) Each report card is also emailed to you after your child submits a paper.
+                    @if ($getsEmail) Each report card is also emailed to you: a full paper as soon as it is submitted, and the day’s chapter papers together in the evening.
                     @else To get report cards by email, <a href="{{ route('verification.notice') }}" wire:navigate class="text-indigo-600 hover:underline">confirm your email address</a>. @endif
                 </p>
                 @forelse ($childAttempts->groupBy('student_user_id') as $reports)
@@ -204,54 +209,57 @@ new #[Layout('layouts.app')] class extends Component
             </div>
         @endif
 
-        @if ($isSetter)
+        @if ($satPapers->isNotEmpty())
             <div class="bg-white rounded-lg shadow p-6">
-                <h3 class="font-semibold text-gray-900 mb-4">Papers you manage</h3>
+                <h3 class="font-semibold text-gray-900 mb-4">Reports: papers your students have sat</h3>
+                @foreach ($satPapers as $paper)
+                    <div wire:key="sat-{{ $paper->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0 text-sm">
+                        <span class="text-gray-900">{{ $paper->title }} <span class="text-gray-600">(Std {{ $paper->standard }})</span></span>
+                        <a href="{{ route('competitive-exams.results', $paper) }}" wire:navigate aria-label="Report of {{ $paper->title }}" class="text-indigo-600 hover:underline">Report</a>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        @if ($manages)
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="font-semibold text-gray-900 mb-1">Set a paper for a class</h3>
+                <p class="text-sm text-gray-600 mb-4">The paper-setting team writes the papers. You choose which class sits one, and when.</p>
+                @forelse ($toSet as $paper)
+                    <div wire:key="toset-{{ $paper->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0 text-sm">
+                        <span class="text-gray-900">{{ $paper->title }} <span class="text-gray-600">(Std {{ $paper->standard }}, {{ $paper->duration_minutes }} minutes)</span></span>
+                        <a href="{{ route('competitive-exams.schedule', $paper) }}" wire:navigate aria-label="Set {{ $paper->title }} for a class" class="text-indigo-600 hover:underline">Classes and times</a>
+                    </div>
+                @empty
+                    <p class="text-sm text-gray-500">No paper is published yet.</p>
+                @endforelse
+            </div>
+        @endif
+
+        @if ($isSetter)
+            <nav aria-label="Paper setting" class="bg-white rounded-lg shadow p-6">
+                <a href="{{ route('competitive-exams.topics') }}" wire:navigate class="inline-block px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Syllabus and short papers</a>
+            </nav>
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="font-semibold text-gray-900 mb-4">Full papers</h3>
                 @forelse ($managed as $paper)
                     <div wire:key="managed-{{ $paper->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0">
                         <div>
                             <div class="text-sm font-medium text-gray-900">{{ $paper->title }}</div>
                             <div class="text-xs text-gray-500">
-                                Std {{ $paper->standard }} &middot; {{ $paper->school?->name ?? 'Platform paper' }} &middot;
+                                Std {{ $paper->standard }} &middot; {{ $paper->school?->name ?? 'Every school' }} &middot;
                                 {{ $paper->questions_count }} of {{ CompetitiveExam::QUESTIONS_PER_EXAM }} questions &middot;
                                 {{ $paper->isPublished() ? 'Published' : 'Draft' }}
                             </div>
                         </div>
-                        <div class="flex gap-4 text-sm">
-                            <a href="{{ route('competitive-exams.edit', $paper) }}" wire:navigate class="text-indigo-600 hover:underline">{{ $paper->isPublished() ? 'View' : 'Edit' }}</a>
-                            @if (! $isAdmin)
-                                <a href="{{ route('competitive-exams.results', $paper) }}" wire:navigate class="text-indigo-600 hover:underline">Results</a>
-                            @endif
-                        </div>
+                        <a href="{{ route('competitive-exams.edit', $paper) }}" wire:navigate aria-label="{{ $paper->isPublished() ? 'View' : 'Edit' }} {{ $paper->title }}" class="text-sm text-indigo-600 hover:underline">{{ $paper->isPublished() ? 'View' : 'Edit' }}</a>
                     </div>
                 @empty
                     <p class="text-sm text-gray-500">No papers yet. Copy a starter paper below, or write one from scratch.</p>
                 @endforelse
             </div>
 
-            @if ($satPlatformPapers->isNotEmpty())
-                <div class="bg-white rounded-lg shadow p-6">
-                    <h3 class="font-semibold text-gray-900 mb-4">Platform papers your students have taken</h3>
-                    @foreach ($satPlatformPapers as $paper)
-                        <div wire:key="sat-{{ $paper->id }}" class="flex flex-wrap items-center justify-between gap-3 py-3 border-b last:border-0 text-sm">
-                            <span class="text-gray-900">{{ $paper->title }}</span>
-                            <a href="{{ route('competitive-exams.results', $paper) }}" wire:navigate class="text-indigo-600 hover:underline">Results</a>
-                        </div>
-                    @endforeach
-                </div>
-            @endif
-
             <div class="bg-white rounded-lg shadow p-6 space-y-6">
-                @if ($schools->count() + ($isAdmin ? 1 : 0) > 1)
-                    <div>
-                        <label for="schoolId" class="block text-sm font-medium text-gray-700 mb-1">New papers belong to</label>
-                        <select wire:model="schoolId" id="schoolId" class="w-full rounded border-gray-300 text-sm">
-                            @if ($isAdmin) <option value="">The platform (every school)</option> @endif
-                            @foreach ($schools as $school) <option value="{{ $school->id }}">{{ $school->name }}</option> @endforeach
-                        </select>
-                    </div>
-                @endif
-
                 <form wire:submit="copy">
                     <h3 class="font-semibold text-gray-900 mb-1">Start from a ready paper</h3>
                     <p class="text-sm text-gray-600 mb-3">Copies all 200 questions into a draft you can change. Read it through before publishing.</p>
@@ -260,7 +268,6 @@ new #[Layout('layouts.app')] class extends Component
                         <select wire:model="copyId" id="copyId" class="flex-1 min-w-48 rounded border-gray-300 text-sm">
                             <option value="">Choose a paper</option>
                             @foreach ($platformPapers as $paper) <option value="{{ $paper->id }}">{{ $paper->title }} (Std {{ $paper->standard }})</option> @endforeach
-                            @foreach ($managed->whereNotNull('school_id') as $paper) <option value="{{ $paper->id }}">{{ $paper->title }} (Std {{ $paper->standard }})</option> @endforeach
                         </select>
                         <button type="submit" wire:loading.attr="disabled" class="px-4 py-2 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">Copy paper</button>
                     </div>
@@ -293,9 +300,9 @@ new #[Layout('layouts.app')] class extends Component
             </div>
         @endif
 
-        @if (! $isStudent && ! $isParent && ! $isSetter)
+        @if (! $isStudent && ! $isParent && ! $isSetter && ! $teaches)
             <div class="bg-white rounded-lg shadow p-6 text-sm text-gray-600">
-                Competitive exams are for students, their guardians, and teachers and school admins. If you teach, your school has to verify you first.
+                Competitive exams are for students, their guardians, teachers, school admins and the paper-setting team. If you teach, your school has to verify you first.
             </div>
         @endif
     </div>

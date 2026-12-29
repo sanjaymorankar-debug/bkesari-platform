@@ -1,5 +1,17 @@
 <?php
 
+use App\Models\AttendanceSheet;
+use App\Models\ClassEnrolment;
+use App\Models\School;
+use App\Models\SchoolClass;
+use App\Models\SchoolExam;
+use App\Models\SchoolMarkCorrection;
+use App\Models\StudentLeaveRequest;
+use App\Services\AttendanceService;
+use App\Services\SchoolErpAccess;
+use App\Services\StudentLeaveService;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use App\Livewire\Concerns\SendsMailSafely;
 use App\Mail\SchoolInvitationMail;
 use App\Models\AuditLog;
@@ -23,6 +35,9 @@ new #[Layout('layouts.app')] class extends Component
     public string $inviteRole = 'parent';
     public string $inviteStudentName = '';
     public ?string $inviteLink = null;
+
+    /** The box that finds a student in a class by name. */
+    public string $find = '';
 
     /**
      * A school-initiated invite is pre-trusted — the resulting relationship
@@ -180,13 +195,49 @@ new #[Layout('layouts.app')] class extends Component
         return $relationship;
     }
 
+    /** Attendance so far today, and what waits for the office in the school ERP. */
+    private function officeDay(School $school): array
+    {
+        $attendance = app(AttendanceService::class);
+        $today = SchoolErpAccess::today();
+        $year = $school->years()->where('is_current', true)->first();
+        $classes = $year ? $year->classes()->with('classTeacher:id,name')->withCount(['enrolments' => fn ($q) => $q->whereNull('ended_on')])->get()
+            ->sort(fn (SchoolClass $a, SchoolClass $b): int => strnatcasecmp($a->label(), $b->label()))->values() : collect();
+        $sheets = AttendanceSheet::whereIn('school_class_id', $classes->pluck('id')->all())->whereDate('day', $today)
+            ->withCount(['marks as here' => fn ($q) => $q->whereIn('mark', ['present', 'late']), 'marks as marked'])->get()->keyBy('school_class_id');
+        $leaves = app(StudentLeaveService::class);
+        $inSchool = fn ($q) => $q->where('school_id', $school->id);
+
+        return [
+            'year' => $year,
+            'closed' => $attendance->closedReason($school, $today),
+            'classes' => $classes->where('enrolments_count', '>', 0)->values(),
+            'sheets' => $sheets,
+            'leaveCount' => $leaves->visibleTo(Auth::user(), $school->id)->where('status', 'waiting')->get()->filter(fn (StudentLeaveRequest $l): bool => $leaves->canDecide(Auth::user(), $l))->count(),
+            'corrections' => SchoolMarkCorrection::where('status', 'waiting')->where('asked_by_user_id', '!=', Auth::id())->whereHas('paper.exam.schoolClass', $inSchool)->count(),
+            'readyExams' => SchoolExam::where('status', 'draft')->whereNotNull('checked_at')->whereHas('schoolClass', $inSchool)->with('schoolClass')->get(),
+            // From three months before the year ends.
+            'planYear' => $year && $today >= $year->ends_on->copy()->subMonths(3)->toDateString(),
+            'found' => $this->findStudents($school),
+        ];
+    }
+
+    private function findStudents(School $school): Collection
+    {
+        $name = trim($this->find);
+
+        return mb_strlen($name) < 2 ? collect() : ClassEnrolment::where('school_id', $school->id)->whereNull('ended_on')
+            ->whereHas('student', fn ($q) => $q->whereLike('name', '%'.addcslashes($name, '%_\\').'%'))
+            ->with(['student:id,name', 'schoolClass'])->limit(8)->get();
+    }
+
     public function with(): array
     {
         $schoolIds = SchoolStaff::where('user_id', Auth::id())->pluck('school_id');
         $school = \App\Models\School::whereIn('id', $schoolIds)->with('latestQualityScore')->first();
 
         $complaints = $school
-            ? $school->complaints()->with('category:id,name')->latest()->limit(20)->get()
+            ? $school->complaints()->where('hidden_from_school', false)->with('category:id,name')->latest()->limit(20)->get()
             : collect();
 
         $stats = [
@@ -201,7 +252,11 @@ new #[Layout('layouts.app')] class extends Component
 
         $sentInvitations = $school ? Invitation::where('school_id', $school->id)->latest()->limit(10)->get() : collect();
 
-        return compact('school', 'complaints', 'stats', 'pendingParents', 'pendingStudents', 'pendingTeachers', 'sentInvitations');
+        $office = $school ? $this->officeDay($school) : [];
+        $firstName = Str::before(trim(Auth::user()->name), ' ') ?: Auth::user()->name;
+        $date = now('Asia/Kolkata')->locale(app()->getLocale());
+
+        return $office + compact('firstName', 'date', 'school', 'complaints', 'stats', 'pendingParents', 'pendingStudents', 'pendingTeachers', 'sentInvitations');
     }
 
     public function rendering($view): void
@@ -210,19 +265,37 @@ new #[Layout('layouts.app')] class extends Component
     }
 }; ?>
 
-<div>
-    <x-slot name="header">
-        <p class="k-eyebrow"><x-k-icon name="school" /> {{ __('School Dashboard') }}</p>
-        <h1>{{ $school?->name ?? __('School Dashboard') }}</h1>
+<div class="look-home" data-look="work">
+    <header class="look-hello look-hello--office">
+        <div>
+            <p>{{ $date->translatedFormat('l j F') }}</p>
+            <h1>{{ __('Namaste, :name', ['name' => $firstName]) }}</h1>
+            @if ($school)
+                <p>{{ $school->name }} <span class="k-chip {{ $school->recognition_status === 'verified' ? 'k-chip--success' : 'k-chip--warning' }}">{{ __(ucfirst(str_replace('_', ' ', $school->recognition_status))) }}</span></p>
+            @endif
+        </div>
         @if ($school)
-            <div class="edu-page-head__row">
-                <span class="k-chip {{ $school->recognition_status === 'verified' ? 'k-chip--success' : 'k-chip--warning' }}">{{ __(ucfirst(str_replace('_', ' ', $school->recognition_status))) }}</span>
-                <a href="{{ route('schools.show', $school) }}" wire:navigate class="k-link-arrow">{{ __('View public profile') }} <x-k-icon name="arrow-right" /></a>
+            <div class="office-tools">
+                <div class="office-find">
+                    <label for="find" class="k-sr-only">{{ __('Find a student') }}</label>
+                    <input type="search" id="find" wire:model.live.debounce.300ms="find" class="k-input" placeholder="{{ __('Find a student') }}" autocomplete="off" maxlength="100">
+                    @if (mb_strlen(trim($find)) >= 2)
+                        <ul role="list" aria-live="polite">
+                            @forelse ($found as $e)
+                                <li wire:key="found-{{ $e->id }}"><a href="{{ route('school-erp.student', [$school, $e->student_user_id]) }}" wire:navigate>{{ $e->student->name }}<span>{{ __('Class :grade', ['grade' => $e->schoolClass->label()]) }}</span></a></li>
+                            @empty
+                                <li><p>{{ __('No student of that name is in a class.') }}</p></li>
+                            @endforelse
+                        </ul>
+                    @endif
+                </div>
+                <a href="{{ route('school-erp.classes', $school) }}" wire:navigate class="look-btn"><x-edu-icon name="users" /> {{ __('Classes and students') }}</a>
             </div>
         @endif
-    </x-slot>
+    </header>
 
-    <div class="edu-dash">
+    <div class="look-stack">
+        <x-new-notices />
         @if (! $school)
             <div class="k-card k-empty">
                 <span class="k-picon k-picon--lg"><x-k-icon name="school" /></span>
@@ -238,28 +311,63 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
             @endif
 
-            <ul class="k-stats edu-stats" role="list" aria-label="{{ __('At a glance') }}">
-                <li class="k-stat">
-                    <span class="k-stat__value">{{ $school->latestQualityScore?->score ?? '—' }}</span>
-                    <span class="k-stat__label">{{ __('School Quality Index') }}</span>
-                </li>
-                <li class="k-stat">
-                    <span class="k-stat__value">{{ $stats['open'] }}</span>
-                    <span class="k-stat__label">{{ __('Open complaints') }}</span>
-                </li>
-                <li class="k-stat {{ $stats['overdue'] > 0 ? 'edu-stat--danger' : '' }}">
-                    <span class="k-stat__value">{{ $stats['overdue'] }}</span>
-                    <span class="k-stat__label">{{ __('Overdue') }}</span>
-                    <span class="k-stat__source">{{ __('No response for more than 7 days') }}</span>
-                </li>
-                <li class="k-stat">
-                    <span class="k-stat__value">{{ $stats['resolved'] }}</span>
-                    <span class="k-stat__label">{{ __('Resolved') }}</span>
-                </li>
-            </ul>
+            @php
+                $pendingTotal = $pendingParents->count() + $pendingStudents->count() + $pendingTeachers->count();
+                $waiting = array_filter([
+                    $stats['overdue'] > 0 ? ['alert', trans_choice(':count complaint has waited more than 7 days|:count complaints have waited more than 7 days', $stats['overdue']), __('Families have had no answer yet'), '#complaints', __('Reply')] : null,
+                    $pendingTotal > 0 ? ['users', trans_choice(':count person wants to join the school|:count people want to join the school', $pendingTotal), __('Check that they belong here'), '#approvals', __('Check')] : null,
+                    $leaveCount > 0 ? ['calendar', trans_choice(':count leave request|:count leave requests', $leaveCount), __('Families are waiting for your answer'), route('school-erp.leave', $school), __('Decide')] : null,
+                    $corrections > 0 ? ['repeat', trans_choice(':count marks correction|:count marks corrections', $corrections), __('Asked for by a teacher'), route('school-erp.exams', $school), __('Decide')] : null,
+                    ...$readyExams->map(fn ($exam) => ['pencil', __(':exam, class :grade is ready', ['exam' => $exam->name, 'grade' => $exam->schoolClass->label()]), __('Every subject is sent and the class teacher has checked it'), route('school-erp.exam', $exam), __('Publish')]),
+                ]);
+            @endphp
+            <div class="office-split">
+                <section class="look-card" aria-labelledby="waiting-title">
+                    <h2 id="waiting-title">{{ __('Waiting for you') }}</h2>
+                    @if ($waiting === [])
+                        <p>{{ __('Nothing is waiting for you.') }}</p>
+                    @else
+                        <ul class="office-waiting" role="list">
+                            @foreach ($waiting as [$icon, $title, $text, $href, $action])
+                                <li><x-edu-icon :name="$icon" /><div><strong>{{ $title }}</strong><span>{{ $text }}</span></div><a href="{{ $href }}" class="look-outline" aria-label="{{ $action }}: {{ $title }}">{{ $action }}</a></li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </section>
 
-            @php $pendingTotal = $pendingParents->count() + $pendingStudents->count() + $pendingTeachers->count(); @endphp
-            <section class="k-card edu-panel" aria-labelledby="pending-title">
+                <section class="look-card" aria-labelledby="attendance-title">
+                    <h2 id="attendance-title">{{ __('Attendance today') }}</h2>
+                    @if ($closed)
+                        <p>{{ __('No school today') }}</p>
+                    @elseif ($classes->isEmpty())
+                        <p>{{ __('No student is in a class yet.') }} <a href="{{ route('school-erp.classes', $school) }}" wire:navigate>{{ __('Set up classes') }}</a></p>
+                    @else
+                        <table class="office-table">
+                            <thead><tr><th scope="col">{{ __('Class') }}</th><th scope="col">{{ __('Class teacher') }}</th><th scope="col">{{ __('In school') }}</th></tr></thead>
+                            <tbody>
+                                @foreach ($classes as $class)
+                                    @php $sheet = $sheets->get($class->id); @endphp
+                                    <tr wire:key="today-{{ $class->id }}">
+                                        <th scope="row"><a href="{{ route('school-erp.attendance', ['school' => $school, 'class' => $class->id]) }}" wire:navigate>{{ $class->label() }}</a></th>
+                                        <td>{{ $class->classTeacher?->name ?? __('Not chosen') }}</td>
+                                        <td>@if ($sheet){{ __(':here of :all', ['here' => $sheet->here, 'all' => $sheet->marked]) }}@else<strong>{{ __('Not taken') }}</strong>@endif</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    @endif
+                </section>
+            </div>
+
+            @if ($planYear)
+                <section class="look-need" aria-labelledby="year-title">
+                    <x-edu-icon name="calendar" />
+                    <div><h2 id="year-title">{{ __('The school year ends on :day', ['day' => $year->ends_on->translatedFormat('j F')]) }}</h2><p>{{ __('Copy the classes, then plan where each student goes.') }}</p></div>
+                    <a href="{{ route('school-erp.new-year', $school) }}" wire:navigate class="look-btn">{{ __('Plan the new year') }}</a>
+                </section>
+            @endif
+
+            <section id="approvals" class="look-card edu-panel" aria-labelledby="pending-title">
                 <div class="edu-panel__head">
                     <h2 id="pending-title">{{ __('Pending verifications') }}</h2>
                     @if ($pendingTotal > 0)
@@ -307,32 +415,7 @@ new #[Layout('layouts.app')] class extends Component
                 @endif
             </section>
 
-            <section aria-labelledby="manage-title">
-                <h2 id="manage-title" class="edu-section-title">{{ __('Manage this school') }}</h2>
-                <ul class="edu-tiles" role="list">
-                    @foreach ([
-                        ['fees.manage', 'Fees & charges', 'Publish this year’s fees, and give a reason for any change.', 'calendar'],
-                        ['facilities.manage', 'Facilities', 'What the school offers, next to what families report.', 'school'],
-                        ['courses.manage', 'Courses', 'The courses families can rate this year.', 'book'],
-                        ['exams.manage', 'Exams & coaching', 'External exams and coaching, with what they cost.', 'clock'],
-                        ['competitive-exams.index', 'Competitive exams', 'Write papers, set the marks for each option, and see results.', 'check'],
-                        ['competitive-exams.school', 'Exam results', 'Every paper, class, topic and student in the school.', 'grid'],
-                        ['academic-records.index', 'Academic records', 'Results that feed teachers’ private index.', 'grid'],
-                        ['improvement.show', 'Improvement over time', 'How the school compares with its own past years.', 'repeat'],
-                    ] as [$route, $title, $text, $icon])
-                        <li class="k-card edu-tile">
-                            <span class="k-picon k-picon--sm"><x-k-icon :name="$icon" /></span>
-                            <div class="min-w-0">
-                                <a href="{{ route($route, str_starts_with($route, 'competitive-exams.') ? [] : $school) }}" wire:navigate class="edu-stretch edu-tile__title">{{ __($title) }}</a>
-                                <p>{{ __($text) }}</p>
-                            </div>
-                            <x-k-icon name="arrow-right" class="edu-tile__arrow" />
-                        </li>
-                    @endforeach
-                </ul>
-            </section>
-
-            <section class="k-card edu-panel" aria-labelledby="invite-title">
+            <section id="invite" class="look-card edu-panel" aria-labelledby="invite-title">
                 <h2 id="invite-title" class="edu-panel__title">{{ __('Invite a member') }}</h2>
                 <p class="edu-panel__intro">{{ __('School-initiated invites are trusted immediately — no separate approval step once accepted.') }}</p>
 
@@ -392,7 +475,7 @@ new #[Layout('layouts.app')] class extends Component
                 @endif
             </section>
 
-            <section class="k-card edu-panel" aria-labelledby="complaints-title">
+            <section id="complaints" class="look-card edu-panel" aria-labelledby="complaints-title">
                 <h2 id="complaints-title" class="edu-panel__title">{{ __('Complaints') }}</h2>
                 <p class="edu-panel__intro">{{ __('The 20 most recent. You see what was raised, never who raised it.') }}</p>
                 @if ($complaints->isEmpty())
@@ -410,6 +493,14 @@ new #[Layout('layouts.app')] class extends Component
                         @endforeach
                     </ul>
                 @endif
+            </section>
+            <section class="look-card" aria-labelledby="page-title">
+                <h2 id="page-title">{{ __('What families see') }}</h2>
+                <p>{{ __('School Quality Index') }}: <strong>{{ $school->latestQualityScore?->score ?? '—' }}</strong></p>
+                <div class="look-actions">
+                    <a href="{{ route('schools.show', $school) }}" wire:navigate class="look-soft">{{ __('View public profile') }}</a>
+                    <a href="{{ route('improvement.show', $school) }}" wire:navigate class="look-soft">{{ __('Improvement over time') }}</a>
+                </div>
             </section>
         @endif
     </div>

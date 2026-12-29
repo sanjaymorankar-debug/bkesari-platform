@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Complaint;
 use App\Models\ComplaintEvidence;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -24,6 +25,10 @@ class ComplaintEvidenceController extends Controller
 
         abort_unless($evidence->complaint_id === $complaint->id, 404);
 
-        return Storage::disk($evidence->disk)->download($evidence->stored_filename, $evidence->original_filename);
+        // The name a person gave their file can carry their own, so only they get it back.
+        $name = $complaint->isSubmitter(Auth::id()) ? $evidence->original_filename
+            : 'evidence-'.$evidence->id.'.'.pathinfo($evidence->stored_filename, PATHINFO_EXTENSION);
+
+        return Storage::disk($evidence->disk)->download($evidence->stored_filename, $name);
     }
 }

@@ -109,7 +109,7 @@ new #[Layout('layouts.app')] class extends Component
             <div class="flex justify-between items-start">
                 <div>
                     <h3 class="font-semibold text-lg">{{ $appeal->complaint->school->name }}</h3>
-                    <p class="text-xs text-gray-400 mt-1">Filed by {{ $appeal->anonymous_ref }}</p>
+                    <p class="text-xs text-gray-400 mt-1">Filed by {{ $canReview ? 'the person who complained' : $appeal->anonymous_ref }}</p>
                 </div>
                 <span @class([
                     'text-xs font-medium px-2 py-1 rounded',

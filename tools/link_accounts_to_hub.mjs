@@ -46,7 +46,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const PROJECTS = {
   tasklist: { order: ['viewer', 'editor', 'owner'], map: { owner: 'owner', member: 'editor' } },
   ladwani: { order: ['member', 'karta', 'operator', 'admin'], map: { MEMBER: 'member', KARTA: 'karta', OPERATOR: 'operator', ADMIN: 'admin' } },
-  edu: { order: ['parent', 'student', 'teacher', 'school_admin', 'admin'], map: { parent: 'parent', student: 'student', teacher: 'teacher', school_admin: 'school_admin', system_admin: 'admin' } },
+  edu: { order: ['parent', 'student', 'teacher', 'school_admin', 'paper_setter', 'admin'], map: { parent: 'parent', student: 'student', teacher: 'teacher', school_admin: 'school_admin', paper_setter: 'paper_setter', system_admin: 'admin' } },
 };
 
 /** The highest hub role the project's own roles give, and the roles that give none. */
