@@ -213,6 +213,18 @@ new #[Layout('layouts.app')] class extends Component
         $this->flash = 'Approved. Students can get it from now on.';
     }
 
+    /** @param list<int> $ids the waiting questions on the screen */
+    public function approveShown(array $ids, QuestionBankService $bank): void
+    {
+        $this->allowed();
+        $chapter = $this->chapters()->firstWhere('id', (int) $this->chapter);
+        abort_if($chapter === null, 422, 'Choose a chapter first.');
+        $count = $bank->approveShown(Auth::user(), $chapter, array_map('intval', $ids));
+        $this->reset(['returning', 'note']);
+        $this->resetPage();
+        $this->flash = $count.' '.Str::plural('question', $count).' approved. Students can get '.($count === 1 ? 'it' : 'them').' from now on.';
+    }
+
     public function askReturn(int $id): void
     {
         $this->resetValidation('note');
@@ -290,6 +302,8 @@ new #[Layout('layouts.app')] class extends Component
             'shown' => $this->shown(),
             'chapters' => $chapters,
             'counts' => $team ? $bank->counts($chapters->modelKeys()) : collect(),
+            'waitingIn' => $team ? ExamQuestion::whereIn('exam_topic_id', $chapters->modelKeys())->where('bank_status', 'waiting')
+                ->groupBy('exam_topic_id')->selectRaw('exam_topic_id, count(*) as n')->toBase()->pluck('n', 'exam_topic_id') : collect(),
             'perStatus' => (clone $list)->groupBy('bank_status')->selectRaw('bank_status, count(*) as n')->toBase()->pluck('n', 'bank_status'),
             // Where questions wait, so the team finds them without opening every subject.
             'waiting' => $team ? ExamQuestion::where('exam_questions.bank_status', 'waiting')->join('exam_topics', 'exam_topics.id', '=', 'exam_questions.exam_topic_id')
@@ -335,7 +349,7 @@ new #[Layout('layouts.app')] class extends Component
                     <label for="chapter" class="block text-sm font-medium text-gray-700 mb-1">Chapter</label>
                     <select wire:model.live="chapter" id="chapter" class="w-full rounded border-gray-300 text-sm">
                         <option value="">All chapters</option>
-                        @foreach ($chapters as $c) <option value="{{ $c->id }}">{{ $c->name }}</option> @endforeach
+                        @foreach ($chapters as $c) <option value="{{ $c->id }}">{{ $c->name }}{{ isset($waitingIn[$c->id]) ? ' ('.$waitingIn[$c->id].' waiting)' : '' }}</option> @endforeach
                     </select>
                 </div>
             </div>
@@ -499,6 +513,22 @@ new #[Layout('layouts.app')] class extends Component
                     @foreach (QuestionBankService::STATUSES as $key => $name) <option value="{{ $key }}">{{ $name }} ({{ $perStatus[$key] ?? 0 }})</option> @endforeach
                 </select>
             </div>
+            @if ($team)
+                @php
+                    $toApprove = $chapters->contains('id', (int) $chapter) ? $questions->getCollection()->where('bank_status', 'waiting')->modelKeys() : [];
+                    $left = count($toApprove) ? (int) ($waitingIn[(int) $chapter] ?? 0) - count($toApprove) : 0;
+                @endphp
+                @if (count($toApprove))
+                    <div wire:key="approve-shown-{{ $chapter }}-{{ implode('-', $toApprove) }}" class="flex flex-wrap items-center gap-3 bg-amber-50 border border-amber-200 rounded-lg p-4 mb-2">
+                        <p class="flex-1 min-w-48 text-sm text-amber-900">Read the waiting questions below, then approve them together. Change, send back or delete any that is not right first.@if ($left > 0) {{ $left }} more in this chapter will be left waiting.@endif</p>
+                        <x-erp-button type="button" wire:click="approveShown({{ json_encode($toApprove) }})" wire:loading.attr="disabled" wire:target="approveShown"
+                            wire:confirm="Approve {{ count($toApprove) }} {{ Str::plural('question', count($toApprove)) }}? Students can get them from now on.">Approve {{ count($toApprove) }} shown here</x-erp-button>
+                    </div>
+                @elseif (! $chapters->contains('id', (int) $chapter) && $waitingIn->isNotEmpty())
+                    <p class="text-sm text-gray-600 mb-2">To approve a whole chapter at once, choose it under Chapter.</p>
+                @endif
+            @endif
+
             @forelse ($questions as $q)
                 <div wire:key="bank-{{ $q->id }}" class="py-4 border-b last:border-0 text-sm">
                     <div class="flex flex-wrap items-start justify-between gap-3">

@@ -347,6 +347,38 @@ class QuestionBankTest extends TestCase
         $this->actingAs($this->team)->get(route('competitive-exams.edit', $paper))->assertOk()->assertSee('in the bank');
     }
 
+    public function test_the_team_approves_the_waiting_questions_it_has_in_front_of_it(): void
+    {
+        Volt::actingAs($this->mathsTeacher)->test('school-erp.topics', ['school' => $this->school])->call('complete', $this->chapter->id);
+        $ids = array_map(fn (int $n): int => $this->add("Question {$n}", [0], [], $this->mathsTeacher)->id, range(1, 6));
+        $other = ExamTopic::create(['standard' => 8, 'subject' => 'mathematics', 'name' => 'Decimals']);
+        $elsewhere = $this->add('Of another chapter', [0], ['exam_topic_id' => $other->id], $this->mathsTeacher)->id;
+        $returned = ExamQuestion::findOrFail($ids[5]);
+        $this->bank()->sendBack($this->team, $returned, 'Not clear.');
+
+        $page = Volt::actingAs($this->team)->test('competitive-exams.bank')->set('standard', '8')
+            ->assertSee('Fractions (5 waiting)')->assertDontSee('shown here')->set('chapter', (string) $this->chapter->id)->assertSee('Approve 5 shown here');
+
+        // One written after the page was drawn is not approved unread.
+        $later = $this->add('Written meanwhile', [0], [], $this->mathsTeacher)->id;
+        $page->call('approveShown', [...array_slice($ids, 0, 6), $elsewhere])->assertHasNoErrors()->assertSee('5 questions approved.')->assertSee('Approve 1 shown here');
+
+        $status = ExamQuestion::pluck('bank_status', 'id');
+        $this->assertSame(['approved', 'approved', 'approved', 'approved', 'approved', 'returned', 'waiting', 'waiting'],
+            array_map(fn (int $id): string => $status[$id], [...$ids, $elsewhere, $later]));
+        // Five approved questions give the class that finished the chapter its paper.
+        $this->assertSame(CompetitiveExam::sole()->id, ClassTopic::sole()->setting->competitive_exam_id);
+    }
+
+    public function test_only_the_team_approves_a_chapter(): void
+    {
+        $question = $this->add('Mine', [0], [], $this->mathsTeacher);
+
+        Volt::actingAs($this->mathsTeacher)->test('competitive-exams.bank')->set('standard', '8')->set('chapter', (string) $this->chapter->id)
+            ->assertDontSee('shown here')->call('approveShown', [$question->id])->assertForbidden();
+        $this->assertSame('waiting', $question->refresh()->bank_status);
+    }
+
     public function test_a_question_already_given_cannot_change_and_can_be_taken_out(): void
     {
         $this->fill(2);
