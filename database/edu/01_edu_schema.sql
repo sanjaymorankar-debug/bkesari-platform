@@ -1,8 +1,8 @@
--- Education (Laravel) database for PostgreSQL: all 105 tables + the migrations log.
+-- Education (Laravel) database for PostgreSQL: all 106 tables + the migrations log.
 -- Generated 2026-10-09 (users.hub_user_id added 2026-10-25, users.mobile 2026-11-03;
 -- verification attribution columns added 2026-11-04; users.hub_role 2026-11-17; competitive exams
 -- 2026-12-27, exam topics and report cards, and the
--- school ERP 2026-12-28, question bank 2026-12-29) from the 81 migrations in
+-- school ERP 2026-12-28, question bank and school report card emails 2026-12-29) from the 82 migrations in
 -- edu/database/migrations, run with
 -- `php artisan migrate` on PostgreSQL 16 and dumped with `pg_dump --schema-only --no-owner
 -- --no-privileges`. It is therefore exactly what the app's own migrations create on
@@ -3079,6 +3079,40 @@ ALTER SEQUENCE public.school_report_cards_id_seq OWNED BY public.school_report_c
 
 
 --
+-- Name: school_report_emails; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.school_report_emails (
+    id bigint NOT NULL,
+    school_report_card_id bigint NOT NULL,
+    guardian_user_id bigint NOT NULL,
+    tries smallint DEFAULT '0'::smallint NOT NULL,
+    sent_at timestamp(0) without time zone,
+    created_at timestamp(0) without time zone,
+    updated_at timestamp(0) without time zone
+);
+
+
+--
+-- Name: school_report_emails_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.school_report_emails_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: school_report_emails_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.school_report_emails_id_seq OWNED BY public.school_report_emails.id;
+
+
+--
 -- Name: school_staff; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4366,6 +4400,13 @@ ALTER TABLE ONLY public.school_report_cards ALTER COLUMN id SET DEFAULT nextval(
 
 
 --
+-- Name: school_report_emails id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.school_report_emails ALTER COLUMN id SET DEFAULT nextval('public.school_report_emails_id_seq'::regclass);
+
+
+--
 -- Name: school_staff id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5519,6 +5560,22 @@ ALTER TABLE ONLY public.school_report_cards
 
 ALTER TABLE ONLY public.school_report_cards
     ADD CONSTRAINT school_report_cards_version_unique UNIQUE (school_exam_id, student_user_id, version);
+
+
+--
+-- Name: school_report_emails school_report_emails_once_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.school_report_emails
+    ADD CONSTRAINT school_report_emails_once_unique UNIQUE (school_report_card_id, guardian_user_id);
+
+
+--
+-- Name: school_report_emails school_report_emails_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.school_report_emails
+    ADD CONSTRAINT school_report_emails_pkey PRIMARY KEY (id);
 
 
 --
@@ -7890,6 +7947,22 @@ ALTER TABLE ONLY public.school_report_cards
 
 
 --
+-- Name: school_report_emails school_report_emails_guardian_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.school_report_emails
+    ADD CONSTRAINT school_report_emails_guardian_user_id_foreign FOREIGN KEY (guardian_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: school_report_emails school_report_emails_school_report_card_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.school_report_emails
+    ADD CONSTRAINT school_report_emails_school_report_card_id_foreign FOREIGN KEY (school_report_card_id) REFERENCES public.school_report_cards(id) ON DELETE CASCADE;
+
+
+--
 -- Name: school_staff school_staff_school_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8266,5 +8339,6 @@ INSERT INTO public.migrations VALUES
 	(78, '2026_12_28_240000_set_exam_papers_for_school_classes', 1),
 	(79, '2026_12_28_250000_add_rating_choices_and_complaint_levels', 1),
 	(80, '2026_12_28_260000_add_syllabus_order_and_teach_again', 1),
-	(81, '2026_12_29_100000_add_question_bank_and_difficulty', 1) ON CONFLICT DO NOTHING;
-SELECT pg_catalog.setval('public.migrations_id_seq', 81, true);
+	(81, '2026_12_29_100000_add_question_bank_and_difficulty', 1),
+	(82, '2026_12_29_100000_add_school_report_emails', 1) ON CONFLICT DO NOTHING;
+SELECT pg_catalog.setval('public.migrations_id_seq', 82, true);
