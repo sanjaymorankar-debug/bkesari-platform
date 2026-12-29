@@ -115,6 +115,54 @@ class SchoolErpOfficeTest extends TestCase
         }
     }
 
+    public function test_request_headers_do_not_lift_the_limit_on_a_school_made_sign_in(): void
+    {
+        $student = $this->schoolMade();
+        $headers = ['Accept' => 'application/json', 'X-Livewire' => 'true', 'X-Requested-With' => 'XMLHttpRequest'];
+
+        $this->actingAs($student)->get(route('school-erp.student', [$this->school, $student]), $headers)->assertRedirect(route('account.password'));
+
+        $student->forceFill(['password_change_required' => false])->save();
+        foreach ([route('health.show', $student), route('growth.show', $student), route('complaints.create')] as $url) {
+            $this->get($url, $headers)->assertRedirect(route('account.own'));
+        }
+        $this->get(route('school-erp.student', [$this->school, $student]), $headers)->assertOk();
+    }
+
+    public function test_a_page_saved_by_another_account_does_not_lift_the_limit(): void
+    {
+        $student = $this->schoolMade();
+        $student->forceFill(['password_change_required' => false])->save();
+        $parent = $this->makeGuardianOf($this->school, $this->student);
+        $saved = function (User $who, string $url, string $component): string {
+            preg_match_all('/wire:snapshot="([^"]+)"/', $this->flushSession()->actingAs($who)->get($url)->assertOk()->getContent(), $m);
+
+            return collect($m[1])->map(fn (string $s): string => html_entity_decode($s, ENT_QUOTES))
+                ->sole(fn (string $s): bool => json_decode($s, true)['memo']['name'] === $component);
+        };
+        $update = fn (User $who, string $snapshot) => $this->flushSession()->actingAs($who)
+            ->postJson(app('livewire')->getUpdateUri(), ['components' => [['snapshot' => $snapshot, 'updates' => [], 'calls' => []]]], ['X-Livewire' => 'true']);
+
+        foreach (['privacy.requests', 'complaints.create'] as $page) {
+            $snapshot = $saved($parent, route($page), $page);
+            $update($parent, $snapshot)->assertOk();
+            $update($student, $snapshot)->assertRedirect(route('account.own'));
+        }
+
+        $own = $saved($student, route('school-erp.student', [$this->school, $student]), 'school-erp.student');
+        $update($student, $own)->assertOk();
+        $student->forceFill(['password_change_required' => true])->save();
+        $update($student, $own)->assertRedirect(route('account.password'));
+    }
+
+    public function test_the_menu_knows_someone_who_still_has_to_choose_a_password(): void
+    {
+        $student = $this->schoolMade();
+
+        $this->actingAs($student)->getJson(route('shell.me'))->assertOk()
+            ->assertJsonPath('user.name', $student->name)->assertJsonPath('signOut.url', route('logout'));
+    }
+
     /** LimitSchoolMadeAccounts lets an unnamed address through, so there must be none. */
     public function test_every_page_behind_sign_in_has_a_name(): void
     {

@@ -13,7 +13,8 @@
      - mobile number + OTP (primary, India-first)
      - email + password (secondary), bcrypt
    Protections
-     - lock after 5 failed passwords for 15 minutes
+     - lock after 5 failed passwords for 15 minutes, counted per name typed,
+       so a name without an account locks like one with
      - rate limits on sign-in, OTP sends/checks, sign-up and resets,
        counted in the database so every process shares them
      - CSRF: every state-changing request carries X-CSRF-Token. Signed-in,
@@ -188,6 +189,32 @@ function createProjectAuth(o) {
     }
   }
 
+  /**
+   * Wrong passwords are counted under the name that was typed, whether or not it has an account:
+   * a lock kept on the account would tell a stranger which names have one. Claims one try, in one
+   * statement, before the password is compared, so tries sent together all count and no more than
+   * LOCK_AFTER are checked. Once a lock has run out, one more wrong try locks again; a right
+   * password (startSession), a reset or a day without a try starts the count afresh.
+   */
+  const tryBucket = (id) => `wrong:${id}`.slice(0, 200);
+  const lockedError = (minutes) => new AuthError(423, 'locked', `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or reset your password.`);
+  async function claimPasswordTry(id) {
+    const row = await db.get(`INSERT INTO ${T.limits} AS l (bucket, hits, window_start) VALUES ($1, 1, now())
+      ON CONFLICT (bucket) DO UPDATE SET
+        hits = CASE WHEN l.window_start < now() - interval '1 day' THEN 1
+          WHEN l.hits < $2::int THEN l.hits + 1
+          WHEN l.window_start <= now() - make_interval(mins => $3::int) THEN $2::int
+          ELSE $2::int + 1 END,
+        window_start = CASE WHEN l.hits >= $2::int AND l.window_start > now() - make_interval(mins => $3::int) THEN l.window_start ELSE now() END
+      RETURNING hits, GREATEST(CEIL(EXTRACT(EPOCH FROM (window_start + make_interval(mins => $3::int) - now())) / 60)::int, 1) AS minutes`,
+    [tryBucket(id), LOCK_AFTER, LOCK_MINUTES]);
+    if (row.hits > LOCK_AFTER) throw lockedError(row.minutes);
+    return row.hits;
+  }
+  /** Forget the wrong passwords counted under every name this account signs in with. */
+  const clearPasswordTries = (u) => db.run(`DELETE FROM ${T.limits} WHERE bucket = ANY($1::text[])`,
+    [[u.email && String(u.email).toLowerCase(), u.mobile, u.username && `user:${String(u.username).toLowerCase()}`].filter(Boolean).map(tryBucket)]);
+
   const otpHash = (target, purpose, code) => crypto.createHmac('sha256', secret).update(`${key}|${purpose}|${target}|${code}`).digest('hex');
 
   function publicUser(u) {
@@ -203,7 +230,8 @@ function createProjectAuth(o) {
     await db.run(`INSERT INTO ${T.sessions} (user_id, token_hash, csrf, expires_at, ip, user_agent)
       VALUES ($1,$2,$3, now() + make_interval(days => $4), $5, $6)`,
     [user.id, sha256(token), csrf, SESSION_DAYS, clientIp(req), String(req.headers['user-agent'] || '').slice(0, 300)]);
-    await db.run(`UPDATE ${T.users} SET last_login_at = now(), failed_attempts = 0, locked_until = NULL WHERE id = $1`, [user.id]);
+    await db.run(`UPDATE ${T.users} SET last_login_at = now() WHERE id = $1`, [user.id]);
+    await clearPasswordTries(user);
     setCookie(req, res, `${cookie}=${token}`, { maxAge: SESSION_DAYS * 86400 });
     if (hooks.afterSignIn) hooks.afterSignIn(req, res, user, { setCookie: (v, opt) => setCookie(req, res, v, opt) });
     await audit(user.id, user.email || user.mobile, 'sign-in', how, req);
@@ -374,7 +402,7 @@ function createProjectAuth(o) {
       if (prior) await q.run(`DELETE FROM ${T.sessions} WHERE user_id = $1`, [prior.id]);
       return q.get(`INSERT INTO ${T.users} (email, name, role, email_verified) VALUES ($1,$2,$3,TRUE)
         ON CONFLICT (lower(email)) WHERE email IS NOT NULL
-        DO UPDATE SET role = EXCLUDED.role, status = 'active', failed_attempts = 0, locked_until = NULL,
+        DO UPDATE SET role = EXCLUDED.role, status = 'active',
           password_hash = NULL, mobile = NULL, mobile_verified = FALSE, email_verified = TRUE RETURNING *`, [email, username, role]);
     });
     await audit(user.id, username, 'sign-in', 'built-in administrator', req);
@@ -403,7 +431,8 @@ function createProjectAuth(o) {
   async function schoolSignIn(req, res, login, password) {
     if (!password) throw new AuthError(400, 'password', 'Enter your password.');
     // Counted before the password is checked, as for everyone else.
-    await limit(`signin:ip:${clientIp(req)}`, 60, 15 * 60); // a whole class can share one address
+    // A whole class can share one address; its tries are not taken from the teachers' (signin:ip).
+    await limit(`signin:school-ip:${clientIp(req)}`, 60, 15 * 60);
     await limit(`signin:id:school:${login}`, 10, 15 * 60);
     const answer = await o.schoolAccounts.checkPassword(login, password);
     if (!answer) throw new AuthError(503, 'education', 'School sign-ins are not working right now. Please try again in a few minutes.');
@@ -435,39 +464,25 @@ function createProjectAuth(o) {
     if (!email && !mobile && !userId) throw new AuthError(400, 'identifier', usernames ? 'Enter your user ID or email.' : 'Enter your email or 10-digit mobile number.');
     if (!password) throw new AuthError(400, 'password', 'Enter your password.');
     await limit(`signin:ip:${clientIp(req)}`, 20, 15 * 60);
-    await limit(`signin:id:${email || mobile || `user:${userId}`}`, 10, 15 * 60);
+    const typed = email || mobile || `user:${userId}`;
+    await limit(`signin:id:${typed}`, 10, 15 * 60);
+    const attempt = await claimPasswordTry(typed);
     const found = email ? await findByEmail(email) : mobile ? await findByMobile(mobile) : await findByUsername(userId);
     // A built-in administrator's row signs in by its username only (above): a password or
-    // mobile it carries from before its address was reserved opens nothing, and no failure
-    // is counted against it here.
+    // mobile it carries from before its address was reserved opens nothing.
     const user = isBuiltinAccount(found) ? null : found;
-    // Claim this try before the password is compared, in one statement, so
-    // attempts sent together each count and no more than LOCK_AFTER are ever
-    // checked: the claim that reaches LOCK_AFTER locks out every one after it.
-    // A right password then clears the count (startSession, or below).
-    const r = user ? await db.get(`UPDATE ${T.users} SET failed_attempts = failed_attempts + 1,
-      locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END
-      WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now()) RETURNING failed_attempts`, [user.id, LOCK_AFTER, LOCK_MINUTES]) : null;
-    if (user && !r) {
-      const locked = await db.get(`SELECT GREATEST(CEIL(EXTRACT(EPOCH FROM (locked_until - now())) / 60)::int, 1) AS minutes FROM ${T.users} WHERE id = $1`, [user.id]);
-      const minutes = locked ? locked.minutes : LOCK_MINUTES;
-      throw new AuthError(423, 'locked', `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or reset your password.`);
-    }
     // Compare against a dummy hash for unknown users so timing does not reveal who has an account.
     const hash = (user && user.password_hash) || DUMMY_HASH;
     const ok = await bcrypt.compare(String(password), hash);
     if (!user || !ok || !user.password_hash) {
-      if (user) {
-        await audit(user.id, email || mobile || userId, 'sign-in-failed', `attempt ${r.failed_attempts}`, req);
-        if (r.failed_attempts >= LOCK_AFTER) {
-          throw new AuthError(423, 'locked', `Too many wrong passwords. Try again in ${LOCK_MINUTES} minutes, or reset your password.`);
-        }
-      }
+      // Logged either way, so both take as long. A name without an account is not written down: it may be a password typed in the wrong box.
+      await audit(user && user.id, user && (email || mobile || userId), 'sign-in-failed', `${user ? '' : 'no such account, '}attempt ${attempt}`, req);
+      if (attempt >= LOCK_AFTER) throw lockedError(LOCK_MINUTES);
       throw new AuthError(401, 'credentials', usernames ? 'That user ID or email and password do not match.' : 'That email/mobile and password do not match.');
     }
     if (user.status !== 'active') {
       // The right password is not a failed attempt, whatever the account's state.
-      await db.run(`UPDATE ${T.users} SET failed_attempts = 0, locked_until = NULL WHERE id = $1`, [user.id]);
+      await clearPasswordTries(user);
       throw new AuthError(403, 'status', user.status === 'pending' ? 'Your account is waiting for approval.' : 'This account is suspended.');
     }
     const csrf = await startSession(req, res, user, 'password');
@@ -730,21 +745,29 @@ function createProjectAuth(o) {
     refuseReserved(email);
     await limit(`reset:ip:${clientIp(req)}`, 10, 60 * 60);
     await limit(`reset:email:${email}`, 3, 60 * 60);
-    const user = await findByEmail(email);
-    let extra = {};
-    if (user && user.status === 'active') {
+    // With no provider nobody gets a link, account or not (deliver answers 503); on dev it is shown.
+    if (!notify.mail && !echoCodes(req)) await deliver(req, 'mail', email, '', '', '');
+    const send = async () => {
+      const user = await findByEmail(email);
+      if (!user || user.status !== 'active') return {};
       const token = randomToken();
       await db.run(`INSERT INTO ${T.resets} (user_id, purpose, token_hash, expires_at) VALUES ($1,'reset',$2, now() + make_interval(mins => $3))`,
         [user.id, sha256(token), RESET_MINUTES]);
+      await audit(user.id, email, 'reset-requested', null, req);
       const link = `${origin(req)}${resetPath}?token=${token}`;
       const out = await deliver(req, 'mail', email, `Reset your ${name} password`,
         `Someone asked to reset the password of your ${name} account. If it was you, open:\n\n${link}\n\nThe link works for ${RESET_MINUTES} minutes. If it was not you, ignore this email.`, link);
-      if (out.dev) extra = { devResetLink: out.dev };
-      await audit(user.id, email, 'reset-requested', null, req);
-    }
-    // Same answer whether or not the email has an account.
-    res.json({ sent: true, ...extra });
+      return out.dev ? { devResetLink: out.dev } : {};
+    };
+    if (!notify.mail) return res.json({ sent: true, ...(await send()) });
+    // The same answer, as fast, whether or not the email has an account and whether or not the
+    // mail server takes it: the work is done after answering. deliver logs a mail that failed.
+    res.json({ sent: true });
+    return send().catch((err) => { if (!(err instanceof AuthError)) log.error(`${name}: reset link failed:`, err.message); });
   }));
+
+  // Once a password is set, no other reset link sent before it works.
+  const SPEND_RESETS = `UPDATE ${T.resets} SET used_at = now() WHERE user_id = $1 AND purpose = 'reset' AND used_at IS NULL`;
 
   router.post('/password/reset', wrap(async (req, res) => {
     const { token, password } = req.body || {};
@@ -757,14 +780,16 @@ function createProjectAuth(o) {
       if (!r) return null;
       // An email nobody had confirmed may have been put on the account by someone else: the person who
       // reads that inbox takes the account over, so the mobile it was opened with is no way in any more (D-035).
-      await q.run(`UPDATE ${T.users} SET password_hash = $1, failed_attempts = 0, locked_until = NULL,
-        mobile = CASE WHEN email_verified THEN mobile END, mobile_verified = email_verified AND mobile_verified, email_verified = TRUE WHERE id = $2`, [hash, r.user_id]);
+      const u = await q.get(`UPDATE ${T.users} SET password_hash = $1,
+        mobile = CASE WHEN email_verified THEN mobile END, mobile_verified = email_verified AND mobile_verified, email_verified = TRUE WHERE id = $2 RETURNING *`, [hash, r.user_id]);
       // A new password ends every session, everywhere.
       await q.run(`DELETE FROM ${T.sessions} WHERE user_id = $1`, [r.user_id]);
-      return r;
+      await q.run(SPEND_RESETS, [r.user_id]);
+      return u;
     });
     if (!row) throw new AuthError(400, 'token', 'This link has expired or was already used. Ask for a new one.');
-    await audit(row.user_id, null, 'password-reset', null, req);
+    await clearPasswordTries(row);
+    await audit(row.id, null, 'password-reset', null, req);
     res.json({ ok: true });
   }));
 
@@ -811,8 +836,11 @@ function createProjectAuth(o) {
       if (err.code === '23505') throw new AuthError(409, 'taken', 'That user ID or email is already in use. Choose another.');
       throw err;
     });
-    // A new password ends the sessions elsewhere; this one stays.
-    if (body.newPassword !== undefined) await db.run(`DELETE FROM ${T.sessions} WHERE user_id = $1 AND id IS DISTINCT FROM $2`, [u.id, req.session.sessionId]);
+    // A new password ends the sessions elsewhere (this one stays) and the reset links already sent.
+    if (body.newPassword !== undefined) {
+      await db.run(`DELETE FROM ${T.sessions} WHERE user_id = $1 AND id IS DISTINCT FROM $2`, [u.id, req.session.sessionId]);
+      await db.run(SPEND_RESETS, [u.id]);
+    }
     await audit(u.id, u.email || u.mobile, 'account-updated', Object.keys(body).join(','), req);
     res.json({ user: publicUser(u) });
   }));

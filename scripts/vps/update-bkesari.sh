@@ -105,6 +105,13 @@ switch)
   [ -f "$NEW/.deployed-commit" ] || die "run 'prepare $SHA' first"
   OLD=$BASE/platform-prev-$(cat "$LIVE/.deployed-commit" 2>/dev/null || echo old)-$(date +%Y%m%d-%H%M)
 
+  # The live settings again: "signin", or a change by hand, may have come after prepare.
+  while IFS= read -r -d '' f; do
+    rel=${f#"$LIVE/"}
+    if ! cmp -s "$f" "$NEW/$rel"; then mkdir -p "$NEW/$(dirname "$rel")"; cp -p "$f" "$NEW/$rel"; echo "  settings changed since prepare, copied again: $rel"; fi
+  done < <(for f in "$LIVE/.env" "$LIVE/edu/.env"; do if [ -f "$f" ]; then printf '%s\0' "$f"; fi; done
+    find "$LIVE/ladwani" -maxdepth 3 -name .env -type f -not -path '*/node_modules/*' -print0 2>/dev/null || true)
+
   say "1/5 Education: database migration (adds users.hub_role; the old code ignores it)"
   # Laravel's working folders (the download has them; a copy that was rolled back may not).
   for d in storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache; do
@@ -172,8 +179,8 @@ signin)
   # HUB_OWNER_EMAILS from the command line; the Google client from GoKesari's own settings file, which
   # is only read. Values go from file to file: none is printed or put on a command line but the emails.
   owners=$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
-  [[ "$owners" =~ ^[^@,]+@[^@,]+\.[^@,]+(,[^@,]+@[^@,]+\.[^@,]+)*$ ]] || die 'give the admin emails: signin "one@example.com,two@example.com"'
-  [[ "$owners" != *[\'\"\\\$\`#]* ]] || die "an email has a character that does not belong in one"
+  one='[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+'
+  [[ "$owners" =~ ^$one(,$one)*$ ]] || die 'give the admin emails: signin "one@example.com,two@example.com"'
   gk=${BK_GK_ENV:-}
   if [ -z "$gk" ]; then
     gk_svc=${BK_GK_SERVICE:-gk-site}

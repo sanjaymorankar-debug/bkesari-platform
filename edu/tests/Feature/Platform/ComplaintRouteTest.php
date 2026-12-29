@@ -3,6 +3,7 @@
 namespace Tests\Feature\Platform;
 
 use App\Mail\ComplaintOfficerMail;
+use App\Models\Appeal;
 use App\Models\Complaint;
 use App\Models\ComplaintCategory;
 use App\Models\ComplaintMail;
@@ -12,6 +13,7 @@ use App\Models\TeacherSchoolRelationship;
 use App\Models\User;
 use App\Notifications\ComplaintStatusChanged;
 use App\Services\ComplaintRouteService;
+use App\Services\SchoolImprovementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Volt\Volt;
@@ -233,9 +235,23 @@ class ComplaintRouteTest extends TestCase
         $this->act($this->district, $c);
         $this->answer($c, 'no');
         $this->assertSame(0, $admin->notifications()->count());
+        // Nor in the public figures, where the school would see one more than it knows of.
+        $this->assertSame([1.0], array_column(app(SchoolImprovementService::class)->trends($this->school->id)['complaint_volume']['points'], 'value'));
         // The school sees where an open one stands, not what an authority wrote.
         $this->act($this->district, $open);
         Volt::actingAs($admin)->test('complaints.show', ['complaint' => $open->fresh()])->assertSee('Has acted')->assertDontSee('We visited the school');
+    }
+
+    public function test_no_officer_sees_the_reference_that_links_a_persons_complaints(): void
+    {
+        $c = $this->made();
+        foreach ([$this->district, $this->state, $this->central, $this->vigilance] as $officer) {
+            Volt::actingAs($officer)->test('complaints.show', ['complaint' => $c])->assertSee('Submitted by a verified parent')->assertDontSee($c->anonymous_ref);
+        }
+        Volt::actingAs($this->parent)->test('complaints.show', ['complaint' => $c])->assertSee($c->anonymous_ref);
+
+        $appeal = Appeal::create(['complaint_id' => $c->id, 'district_id' => $c->district_id, 'state_id' => $c->state_id, 'anonymous_ref' => $c->anonymous_ref, 'reason' => 'Not solved.', 'status' => 'submitted']);
+        Volt::actingAs($this->state)->test('appeals.show', ['appeal' => $appeal])->assertOk()->assertDontSee($c->anonymous_ref);
     }
 
     public function test_a_text_that_shows_who_wrote_it_is_stopped_first(): void

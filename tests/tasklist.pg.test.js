@@ -196,6 +196,7 @@ describe('TaskList on PostgreSQL', { skip }, () => {
           assert.doesNotMatch(r.text, /\b\d{6}\b/, 'no code anywhere in the answer');
         }
         const f = await b.fetch('POST', '/tasklist/api/auth/password/forgot', { json: { email: 'nobox0@example.com' }, csrf: s.json.csrf });
+        assert.equal(f.status, 503, 'an address without an account answers the same');
         assert.equal(f.json.devResetLink, undefined);
         // A reset for an account that exists, and a new password account: no link in either answer.
         const fr = await b.fetch('POST', '/tasklist/api/auth/password/forgot', { json: { email: 'linkbox@example.com' }, csrf: s.json.csrf });
@@ -377,12 +378,33 @@ describe('TaskList on PostgreSQL', { skip }, () => {
     assert.match(fifth.json.error, /15 minutes/);
     const right = await other.fetch('POST', '/tasklist/api/auth/sign-in', { json: { identifier: 'asha@example.com', password: 'mango-tree-42' }, csrf: s.json.csrf });
     assert.equal(right.status, 423, 'the right password does not open a locked account');
-    const lock = await db.get("SELECT EXTRACT(EPOCH FROM (locked_until - now())) / 60 AS minutes FROM tl_users WHERE email = 'asha@example.com'");
-    assert.ok(lock.minutes > 14 && lock.minutes <= 15, `locked for ${lock.minutes} minutes`);
-    // An unknown address answers like a wrong password, not "no such account".
-    const unknown = await other.fetch('POST', '/tasklist/api/auth/sign-in', { json: { identifier: 'nobody@example.com', password: 'whatever-1' }, csrf: s.json.csrf });
-    assert.equal(unknown.status, 401);
-    assert.equal(unknown.json.error, 'That email/mobile and password do not match.');
+    const lock = await db.get("SELECT 15 - EXTRACT(EPOCH FROM (now() - window_start)) / 60 AS minutes FROM tl_rate_limits WHERE bucket = 'wrong:asha@example.com'");
+    assert.ok(lock.minutes > 14 && lock.minutes < 15, `locked for ${lock.minutes} minutes`);
+
+    // An address without an account answers exactly the same, try by try.
+    const answers = async (identifier, n) => {
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        const r = await other.fetch('POST', '/tasklist/api/auth/sign-in', { json: { identifier, password: 'wrong-guess' }, csrf: s.json.csrf, headers: { 'x-forwarded-for': '203.0.113.7' } });
+        out.push([r.status, r.json]);
+      }
+      return out;
+    };
+    await db.run("DELETE FROM tl_rate_limits WHERE bucket LIKE 'wrong:%' OR bucket LIKE 'signin:%'");
+    const known = await answers('asha@example.com', 7);
+    assert.deepEqual(known.map((a) => a[0]), [401, 401, 401, 401, 423, 423, 423]);
+    assert.deepEqual(await answers('nobody@example.com', 7), known);
+    assert.equal(await db.get("SELECT 1 FROM tl_audit_log WHERE actor = 'nobody@example.com'"), null, 'what was typed is not kept');
+
+    // Once the lock has run out one more wrong password locks again, for both; the right one opens, and clears the count.
+    const runOut = () => db.run("UPDATE tl_rate_limits SET window_start = now() - interval '16 minutes' WHERE bucket LIKE 'wrong:%'");
+    await runOut();
+    await db.run("DELETE FROM tl_rate_limits WHERE bucket LIKE 'signin:%'");
+    assert.deepEqual([(await answers('asha@example.com', 1))[0][0], (await answers('nobody@example.com', 1))[0][0]], [423, 423]);
+    await runOut();
+    const open = await other.fetch('POST', '/tasklist/api/auth/sign-in', { json: { identifier: 'asha@example.com', password: 'mango-tree-42' }, csrf: s.json.csrf });
+    assert.equal(open.status, 200, open.text);
+    assert.equal(await db.get("SELECT 1 FROM tl_rate_limits WHERE bucket = 'wrong:asha@example.com'"), null);
   });
 
   test('wrong passwords sent together are no more than 5 tries either', async (t) => {
@@ -405,10 +427,9 @@ describe('TaskList on PostgreSQL', { skip }, () => {
     const tries = await Promise.all(Array.from({ length: 9 }, (_, i) => o.fetch('POST', '/tasklist/api/auth/sign-in',
       { json: { identifier: 'ravi@example.com', password: `wrong-guess-${i}` }, csrf: so.json.csrf, headers: { 'x-forwarded-for': `203.0.113.${100 + i}` } })));
     assert.ok(tries.every((r) => r.status === 401 || r.status === 423), tries.map((r) => r.status).join(','));
-    const row = await db.get(`SELECT u.failed_attempts, u.locked_until > now() AS locked,
-      (SELECT COUNT(*) FROM tl_audit_log a WHERE a.user_id = u.id AND a.action = 'sign-in-failed') AS checked FROM tl_users u WHERE u.email = 'ravi@example.com'`);
-    assert.ok(row.checked <= 5 && row.failed_attempts <= 5, `${row.checked} of 9 passwords sent together were checked (failed_attempts ${row.failed_attempts})`);
-    assert.equal(row.locked, true, 'and the account is locked');
+    const row = await db.get(`SELECT (SELECT COUNT(*) FROM tl_audit_log a WHERE a.user_id = u.id AND a.action = 'sign-in-failed') AS checked
+      FROM tl_users u WHERE u.email = 'ravi@example.com'`);
+    assert.equal(Number(row.checked), 5, `${row.checked} of 9 passwords sent together were checked`);
     const right = await o.fetch('POST', '/tasklist/api/auth/sign-in', { json: { identifier: 'ravi@example.com', password: 'mango-tree-43' }, csrf: so.json.csrf, headers: { 'x-forwarded-for': '203.0.113.120' } });
     assert.equal(right.status, 423, 'the right password does not open it either');
     assert.match(right.json.error, /1[45] minutes/);
@@ -423,6 +444,8 @@ describe('TaskList on PostgreSQL', { skip }, () => {
     const some = await b.fetch('POST', '/tasklist/api/auth/password/forgot', { json: { email: 'meera@example.com' }, csrf: s.json.csrf });
     assert.deepEqual(none.json, { sent: true });
     assert.deepEqual(some.json, { sent: true });
+    // The link is mailed after the answer.
+    await new Promise((r) => setTimeout(r, 300));
     const token = new URL(lastLink('meera@example.com')).searchParams.get('token');
     assert.equal((await b.fetch('POST', '/tasklist/api/auth/password/reset', { json: { token, password: 'short' }, csrf: s.json.csrf })).status, 400);
     assert.equal((await b.fetch('POST', '/tasklist/api/auth/password/reset', { json: { token, password: 'new-pass-word-9' }, csrf: s.json.csrf })).status, 200);

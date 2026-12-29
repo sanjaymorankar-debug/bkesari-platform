@@ -165,13 +165,18 @@ class NoLabelingRulesTest extends TestCase
         ['student' => $student, 'school' => $school, 'teacher' => $teacher, 'guardian' => $guardian] = $this->consentedSetup();
 
         Volt::actingAs($teacher)->test('growth.plan', ['student' => $student, 'school' => $school])
-            ->call('createPlan');
+            ->set('summaryForParent', 'Unshared words.')->call('createPlan');
 
         $plan = GrowthPlan::first();
         $this->assertNull($plan->shared_with_parent_at);
         $this->assertFalse($guardian->can('view', $plan));
 
-        Volt::actingAs($teacher)->test('growth.plan', ['student' => $student, 'school' => $school])
+        foreach ([$guardian, $student] as $family) {
+            Volt::actingAs($family)->test('growth.plan', ['student' => $student, 'school' => $school])
+                ->assertSee('No plan has been set for this term yet.')->assertSet('plan', null)->assertSet('summaryForParent', '');
+        }
+
+        Volt::actingAs($teacher)->test('growth.plan', ['student' => $student, 'school' => $school])->assertSet('summaryForParent', 'Unshared words.')
             ->set('goalDomain', 'socio_emotional')
             ->set('goalStatement', 'Take more turns in group discussion.')
             ->set('supportAtSchool', 'Pair with a partner for the first five minutes.')
@@ -180,6 +185,8 @@ class NoLabelingRulesTest extends TestCase
             ->call('shareWithParent');
 
         $this->assertTrue($guardian->fresh()->can('view', $plan->fresh()));
+        Volt::actingAs($guardian)->test('growth.plan', ['student' => $student, 'school' => $school])
+            ->assertSee('Take more turns in group discussion.')->assertSet('summaryForParent', '');
     }
 
     public function test_a_guardian_can_add_their_own_observation_from_home(): void

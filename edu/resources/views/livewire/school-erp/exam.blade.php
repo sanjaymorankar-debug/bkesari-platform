@@ -34,7 +34,10 @@ new #[Layout('layouts.app')] class extends Component
     {
         $this->exam = $exam;
         $this->authorizeStaff();
-        $this->remarks = $exam->remarks()->pluck('remark', 'student_user_id')->all();
+        // Public properties reach the browser, so only the class teacher's page holds the remarks.
+        if (app(SchoolErpAccess::class)->leads(Auth::user(), $exam->schoolClass)) {
+            $this->remarks = $exam->remarks()->pluck('remark', 'student_user_id')->all();
+        }
     }
 
     private function authorizeStaff(): void

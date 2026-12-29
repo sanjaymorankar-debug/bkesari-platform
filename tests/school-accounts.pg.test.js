@@ -146,6 +146,14 @@ describe('school sign-ins and invitations on PostgreSQL', { skip }, () => {
     assert.equal((await signIn('2.s1', 'right')).r.status, 429, 'the right password too, from any address');
   });
 
+  test('a class signing in from one address does not use up the tries of everyone else there', async () => {
+    const at = '203.0.113.77';
+    const from = (identifier) => post(new Browser(base), '/account/api/auth/sign-in', { identifier, password: 'wrong' }, at);
+    for (let i = 0; i < 60; i += 1) assert.equal((await from(`c${i}.s9`)).status, 401, `student ${i}`);
+    assert.equal((await from('c60.s9')).status, 429, 'school sign-ins: 60 per address');
+    assert.equal((await from('teacher@example.com')).status, 401, 'a teacher at the same address is still checked');
+  });
+
   test('nobody else can take or use an address or user ID shaped like a school sign-in', async () => {
     const mail = 'b-9.s4@students.bkesari.com';
     for (const [path, json] of [['otp/send', { email: mail }], ['password/forgot', { email: mail }], ['register', { username: 'someone', email: mail, password: 'long-enough-1' }]]) {

@@ -459,6 +459,14 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
   }
   const linkToken = (email) => /token=([A-Za-z0-9_-]+)/.exec(outbox.filter((m) => m.to === email).pop().text)[1];
   const PW = 'Correct-horse-9';
+  /** "Forgot password" for an address with an account; the link is mailed after the answer, so wait for it. */
+  async function forgot(b, email) {
+    const before = outbox.filter((m) => m.to === email).length;
+    const r = await idCall(b, '/password/forgot', { email });
+    assert.equal(r.status, 200, r.text);
+    for (let i = 0; i < 200 && outbox.filter((m) => m.to === email).length === before; i += 1) await new Promise((done) => setTimeout(done, 10));
+    return linkToken(email);
+  }
 
   test('registering: user ID, email and password; no account until the emailed link is opened and the password typed again; then either name signs in', async () => {
     const b = new Browser(base);
@@ -545,7 +553,7 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
     assert.equal((await idCall(b, '/account', { newPassword: 'Changed-pass-1' })).status, 400, 'a change needs the current password');
     assert.equal((await idCall(new Browser(base), '/sign-in', { identifier: 'meena', password: PW })).status, 200);
 
-    assert.equal((await idCall(new Browser(base), '/password/forgot', { email: 'meena@example.com' })).status, 200);
+    await forgot(new Browser(base), 'meena@example.com');
     const mail = outbox.filter((m) => m.to === 'meena@example.com').pop();
     assert.match(mail.text, /\/auth\/reset-password\?token=/);
     assert.match((await b.fetch('GET', `/auth/reset-password?token=${linkToken('meena@example.com')}`, { headers: html })).text, /data-register="reset"/);
@@ -567,13 +575,13 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
       outbox.length = 0;
       assert.equal((await idCall(owner, '/register', { username: 'the.owner', email: OWNER2, password: PW })).status, 202);
       assert.match(outbox[0].text, /Forgot password/);
-      await idCall(owner, '/password/forgot', { email: OWNER2 });
+      await forgot(owner, OWNER2);
       assert.equal((await idCall(owner, '/password/reset', { token: linkToken(OWNER2), password: PW })).status, 200);
       const row = await db.get('SELECT mobile, mobile_verified, email_verified FROM users WHERE id = $1', [id]);
       assert.deepEqual({ ...row }, { mobile: null, mobile_verified: false, email_verified: true });
       // A reset of a confirmed address leaves the person's own mobile alone.
       await db.run("UPDATE users SET mobile = '9876500001', mobile_verified = TRUE WHERE id = $1", [id]);
-      await idCall(owner, '/password/forgot', { email: OWNER2 });
+      await forgot(owner, OWNER2);
       assert.equal((await idCall(owner, '/password/reset', { token: linkToken(OWNER2), password: PW })).status, 200);
       assert.equal((await db.get('SELECT mobile FROM users WHERE id = $1', [id])).mobile, '9876500001');
       await db.run('DELETE FROM users WHERE id = $1', [id]);
@@ -603,6 +611,50 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
     assert.equal((await b.fetch('POST', '/hub/api/access/requests', { json: { project: 'edu', role: 'student', note: 'a\u0000b' }, csrf: s.json.csrf })).status, 201, 'a NUL in the note is dropped');
   });
 
+  test('neither wrong passwords nor "Forgot password" tell a stranger which names have an account, and a set password spends the older reset links', async () => {
+    const { b } = await codeUser('hidden@example.com');
+    assert.equal((await idCall(b, '/account', { username: 'hidden.one', newPassword: PW })).status, 200);
+    const seven = async (identifier) => {
+      const out = [];
+      for (let i = 0; i < 7; i += 1) { const r = await idCall(new Browser(base), '/sign-in', { identifier, password: 'wrong-guess' }); out.push([r.status, r.json]); }
+      return out;
+    };
+    const known = await seven('hidden.one');
+    assert.deepEqual(known.map((r) => r[0]), [401, 401, 401, 401, 423, 423, 423]);
+    assert.deepEqual(await seven('nobody.here'), known);
+    // The same person's email is not locked with their user ID: that would tie the two together.
+    assert.equal((await idCall(new Browser(base), '/sign-in', { identifier: 'hidden@example.com', password: 'wrong-guess' })).status, 401);
+
+    const first = await forgot(new Browser(base), 'hidden@example.com');
+    const second = await forgot(new Browser(base), 'hidden@example.com');
+    assert.notEqual(first, second);
+    assert.equal((await idCall(new Browser(base), '/password/reset', { token: second, password: 'Brand-new-pass-2' })).status, 200);
+    assert.equal((await idCall(new Browser(base), '/password/reset', { token: first, password: 'Brand-new-pass-3' })).json.code, 'token', 'the older link is spent');
+    const again = new Browser(base);
+    assert.equal((await idCall(again, '/sign-in', { identifier: 'hidden.one', password: 'Brand-new-pass-2' })).status, 200, 'a reset ends the lock');
+    const third = await forgot(new Browser(base), 'hidden@example.com');
+    assert.equal((await idCall(again, '/account', { currentPassword: 'Brand-new-pass-2', newPassword: PW })).status, 200);
+    assert.equal((await idCall(new Browser(base), '/password/reset', { token: third, password: 'Brand-new-pass-4' })).json.code, 'token', 'and so does a change on /account');
+  });
+
+  test('"Forgot password" answers the same, and as fast, when the mail server is slow or refuses', async (t) => {
+    await codeUser('slowmail@example.com');
+    let tried = 0;
+    const slow = async () => { tried += 1; await new Promise((r) => setTimeout(r, 1500)); throw new Error('refused'); };
+    const made = createApp(db, { notify: () => ({ mail: slow }), log: { log() {}, info() {}, warn() {}, error() {} } });
+    const s = await new Promise((r) => { const x = made.app.listen(0, '127.0.0.1', () => r(x)); });
+    t.after(() => new Promise((r) => s.close(r)));
+    const at = `http://127.0.0.1:${s.address().port}`;
+    for (const email of ['slowmail@example.com', 'never.seen@example.com']) {
+      const from = Date.now();
+      const r = await idCall(new Browser(at), '/password/forgot', { email });
+      assert.deepEqual([r.status, r.json], [200, { sent: true }], email);
+      assert.ok(Date.now() - from < 1000, `${email} waited for the mail server`);
+    }
+    await new Promise((r) => setTimeout(r, 1700));
+    assert.equal(tried, 1, 'only the address with an account was mailed');
+  });
+
   test('an emailed link leads to this site, whatever Host the request claims', async () => {
     const http1 = (host) => new Promise((resolve, reject) => {
       const token = 'c'.repeat(32);
@@ -614,6 +666,7 @@ describe('the bkesari ID and project access on PostgreSQL', { skip }, () => {
     for (const [host, want] of [['evil.example', 'https://bkesari.com/'], ['bkesari.com.evil.example', 'https://bkesari.com/'], ['test.bkesari.com', 'https://test.bkesari.com/']]) {
       outbox.length = 0;
       assert.equal(await http1(host), 200, host);
+      for (let i = 0; i < 200 && !outbox.length; i += 1) await new Promise((done) => setTimeout(done, 10));
       assert.ok(outbox[0].text.includes(`${want}auth/reset-password?token=`), `${host}: ${outbox[0].text}`);
     }
   });

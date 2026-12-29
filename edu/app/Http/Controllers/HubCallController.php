@@ -6,10 +6,10 @@ use App\Models\Invitation;
 use App\Models\User;
 use App\Rules\NotReservedEmail;
 use App\Services\EmailSignIn;
+use App\Support\PasswordCheck;
 use App\Support\StudentLogins;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 
 /**
  * Questions only the bkesari hub may ask (D-053, docs/design/bkesari-id.md
@@ -27,10 +27,7 @@ class HubCallController extends Controller
         $student = $login === null ? null : User::where('email', StudentLogins::emailFor($login))->whereNotNull('managed_by_school_id')->first();
 
         // A name nobody has takes as long as a wrong password.
-        static $nobody = null;
-        $hash = $student?->password ?? ($nobody ??= Hash::make('nobody'));
-
-        if (! Hash::check($password, $hash) || $student === null) {
+        if (! PasswordCheck::matches($password, $student?->password)) {
             return response()->json(['ok' => false, 'reason' => 'credentials']);
         }
 

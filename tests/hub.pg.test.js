@@ -230,7 +230,7 @@ describe('the hub on PostgreSQL', { skip }, () => {
     for (let i = 0; i < 5; i++) await other.fetch('POST', '/admin/api/auth/sign-in', { json: { identifier: OWNER.email, password: 'nope-nope-1' }, csrf: s2.json.csrf });
     const locked = await other.fetch('POST', '/admin/api/auth/sign-in', { json: { identifier: OWNER.email, password: OWNER.password }, csrf: s2.json.csrf });
     assert.equal(locked.status, 423, 'five wrong passwords lock the admin too');
-    await db.run("UPDATE hub_admin_users SET locked_until = NULL, failed_attempts = 0");
+    await db.run("DELETE FROM hub_admin_rate_limits WHERE bucket LIKE 'wrong:%'");
   });
 
   test('ATIP is the owner\'s alone: a plain 404 for everyone else, the snapshot for the owner', async () => {

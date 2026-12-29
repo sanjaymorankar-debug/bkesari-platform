@@ -2,12 +2,17 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\LimitSchoolMadeAccounts;
 use App\Routing\BasePathRedirector;
 use App\Routing\BasePathSignedUploadUrl;
 use App\Support\HubNotice;
+use App\Support\PasswordCheck;
 use Facades\Livewire\Features\SupportFileUploads\GenerateSignedUploadUrl as SignedUploadUrl;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Livewire;
 use Livewire\Mechanisms\FrontendAssets\FrontendAssets;
 
 use function Livewire\on;
@@ -46,6 +51,16 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->keepRenderMethodsOffTheBrowser();
+
+        // A saved page is signed but names nobody, so one opened by another account would work
+        // for a sign-in a school made. Each update is checked against its page's address again.
+        Livewire::addPersistentMiddleware(LimitSchoolMadeAccounts::class);
+
+        // Auth::attempt() checks no password when nobody has the address; do that work here, inside
+        // its own minimum time, so the answer takes as long as for a wrong password.
+        Event::listen(function (Failed $event): void {
+            $event->user !== null || PasswordCheck::matches((string) ($event->credentials['password'] ?? ''), null);
+        });
 
         if ($this->publishedPath() === '') {
             return;
